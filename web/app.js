@@ -16,18 +16,18 @@ const PRIORIDAD_LABELS = {
 };
 
 const ALERTA_LABELS = {
-  STOCK_DESCONOCIDO: "Stock desconocido",
-  INCONSISTENCIA_RESERVA_SUPERA_SALDO: "Reserva > saldo",
-  COSTO_DESCONOCIDO: "Costo desconocido",
-  NIVEL_NO_CONFIGURADO: "Nivel no configurado",
-  HISTORIAL_CORTO: "Historial corto",
-  SIN_HISTORIAL: "Sin historial",
-  BODEGA_DISTRIBUCION_SIN_VENTAS_DIRECTAS: "Distribución sin ventas",
-  ENTREGA_VENCIDA: "Entrega vencida",
-  ENTREGA_SIN_FECHA: "Entrega sin fecha",
-  ENTREGA_FUERA_HORIZONTE: "Entrega fuera horizonte",
-  ORDEN_APROBADA_NO_ENVIADA: "OC aprobada no enviada",
-  SUPERA_STOCK_MAXIMO_POR_MULTIPLO: "Supera máx. por múltiplo",
+  STOCK_DESCONOCIDO: "Sin registro de inventario",
+  ENTREGA_VENCIDA: "Entrega atrasada (fecha pasada)",
+  SUPERA_STOCK_MAXIMO_POR_MULTIPLO: "Excede tope por lote de compra",
+  INCONSISTENCIA_RESERVA_SUPERA_SALDO: "Reserva mayor al stock físico",
+  COSTO_DESCONOCIDO: "Sin costo unitario registrado",
+  ENTREGA_SIN_FECHA: "Pendiente sin fecha estimada",
+  ENTREGA_FUERA_HORIZONTE: "Llega después del período",
+  ORDEN_APROBADA_NO_ENVIADA: "Aprobada (aún no enviada)",
+  HISTORIAL_CORTO: "Pocas ventas registradas",
+  BODEGA_DISTRIBUCION_SIN_VENTAS_DIRECTAS: "Bodega central (sin venta en tienda)",
+  NIVEL_NO_CONFIGURADO: "Nivel de stock no configurado",
+  SIN_HISTORIAL: "Sin historial de ventas",
 };
 
 const CRITICAL_ALERTS = new Set([
@@ -436,7 +436,7 @@ function openDetailModal(rec) {
       ? `<div class="modal-alerts">${rec.alertas
           .map(
             (a) =>
-              `<div class="modal-alert-item"><strong>${escapeHtml(a.codigo)}:</strong> ${escapeHtml(a.mensaje)}</div>`
+              `<div class="modal-alert-item"><strong>${escapeHtml(ALERTA_LABELS[a.codigo] || a.codigo)}:</strong> ${escapeHtml(a.mensaje)}</div>`
           )
           .join("")}</div>`
       : '<p class="cell-sub">Sin alertas ni incertidumbres registradas para este par.</p>';

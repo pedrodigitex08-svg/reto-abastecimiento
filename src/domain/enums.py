@@ -42,6 +42,29 @@ class CodigoAlerta(str, Enum):
     COSTO_DESCONOCIDO = "COSTO_DESCONOCIDO"
 
 
+ETIQUETAS_ALERTA: dict[CodigoAlerta, str] = {
+    CodigoAlerta.STOCK_DESCONOCIDO: "Sin registro de inventario",
+    CodigoAlerta.ENTREGA_VENCIDA: "Entrega atrasada (fecha pasada)",
+    CodigoAlerta.SUPERA_STOCK_MAXIMO_POR_MULTIPLO: "Excede tope por lote de compra",
+    CodigoAlerta.INCONSISTENCIA_RESERVA_SUPERA_SALDO: "Reserva mayor al stock físico",
+    CodigoAlerta.COSTO_DESCONOCIDO: "Sin costo unitario registrado",
+    CodigoAlerta.ENTREGA_SIN_FECHA: "Pendiente sin fecha estimada",
+    CodigoAlerta.ENTREGA_FUERA_HORIZONTE: "Llega después del período",
+    CodigoAlerta.ORDEN_APROBADA_NO_ENVIADA: "Aprobada (aún no enviada)",
+    CodigoAlerta.HISTORIAL_CORTO: "Pocas ventas registradas",
+    CodigoAlerta.BODEGA_DISTRIBUCION_SIN_VENTAS_DIRECTAS: (
+        "Bodega central (sin venta en tienda)"
+    ),
+    CodigoAlerta.NIVEL_NO_CONFIGURADO: "Nivel de stock no configurado",
+    CodigoAlerta.SIN_HISTORIAL: "Sin historial de ventas",
+}
+
+
+def etiqueta_alerta(codigo: CodigoAlerta) -> str:
+    """Devuelve la etiqueta legible en español orientada a compras e inventario."""
+    return ETIQUETAS_ALERTA.get(codigo, codigo.value)
+
+
 class TipoBodega(str, Enum):
     """Clasificación funcional de una bodega en SIRUMBA."""
 

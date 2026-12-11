@@ -1,6 +1,7 @@
 """Exportaciones públicas de la capa de dominio."""
 
 from src.domain.enums import (
+    ETIQUETAS_ALERTA,
     CodigoAlerta,
     EstadoCobertura,
     EstadoDatoVenta,
@@ -8,6 +9,7 @@ from src.domain.enums import (
     EstadoVentaRecibo,
     PrioridadAbastecimiento,
     TipoBodega,
+    etiqueta_alerta,
 )
 from src.domain.exceptions import (
     AbastecimientoError,
@@ -73,6 +75,7 @@ __all__ = [
     "DesgloseNumerico",
     "DetalleTransitoConfiable",
     "DetalleTransitoIncertidumbre",
+    "ETIQUETAS_ALERTA",
     "EstadoCobertura",
     "EstadoDatoVenta",
     "EstadoOrdenCompra",
@@ -102,4 +105,5 @@ __all__ = [
     "VentaDiaria",
     "VentaRecibo",
     "VentaReciboDetalle",
+    "etiqueta_alerta",
 ]

@@ -6,7 +6,12 @@ import math
 from collections import defaultdict
 from datetime import date
 
-from src.domain.enums import CodigoAlerta, PrioridadAbastecimiento, TipoBodega
+from src.domain.enums import (
+    CodigoAlerta,
+    PrioridadAbastecimiento,
+    TipoBodega,
+    etiqueta_alerta,
+)
 from src.domain.models import (
     AlertaAbastecimiento,
     Bodega,
@@ -161,11 +166,11 @@ def _build_justification(
     # 1. Inventario
     if not inv_res.registro_encontrado:
         partes.append(
-            "Stock desconocido (sin registro en producto_existencias); no se asume cero y requiere revisión."
+            "Sin registro de inventario (no existe fila en existencias); no se asume cero y requiere revisión."
         )
     elif inv_res.es_inconsistente:
         partes.append(
-            f"Inconsistencia de inventario: reservado ({inv_res.cantidad_reservada}) supera "
+            f"Reserva mayor al stock físico: reservado ({inv_res.cantidad_reservada}) supera "
             f"el saldo físico ({inv_res.cantidad_fisica}); disponibilidad no fiable y requiere revisión."
         )
     else:
@@ -178,30 +183,30 @@ def _build_justification(
     if bodega.tipo_bodega == TipoBodega.DISTRIBUCION or not bodega.permite_ventas:
         if nivel is not None and nivel.existencia_minima is not None:
             partes.append(
-                f"Bodega de distribución sin ventas directas: se evalúa por separado contra niveles "
+                f"Bodega central (sin venta en tienda): se evalúa por separado contra niveles "
                 f"(mínima {nivel.existencia_minima}, seguridad {stock_seguridad}, "
                 f"máxima {nivel.existencia_maxima if nivel.existencia_maxima is not None else 'N/D'}; "
                 f"objetivo de reposición {int(stock_objetivo) if stock_objetivo is not None else 'N/D'} und.)."
             )
         else:
             partes.append(
-                "Bodega de distribución sin ventas directas y sin nivel mínimo configurado; requiere revisión."
+                "Bodega central (sin venta en tienda) y sin nivel mínimo configurado; requiere revisión."
             )
     else:
         if dem_res.demanda_estimada is None:
             partes.append(
-                f"Sin historial observado (0 días OBSERVADA hasta corte); no se estima demanda."
+                "Sin historial de ventas (0 días observados hasta el corte); no se estima demanda."
             )
         elif dem_res.metodo == "PROMEDIO_SIMPLE_CORTO":
             partes.append(
                 f"Demanda estimada de {dem_res.demanda_estimada:.2f} und. para {dem_res.horizonte_dias} días "
-                f"(promedio simple sobre historial corto de {dem_res.dias_observados} días OBSERVADA: "
+                f"(pocas ventas registradas: promedio simple sobre {dem_res.dias_observados} días observados, "
                 f"{dem_res.demanda_diaria_promedio:.2f} und/día)."
             )
         else:
             partes.append(
                 f"Demanda proyectada de {dem_res.demanda_estimada:.2f} und. para {dem_res.horizonte_dias} días "
-                f"(estacionalidad por día de la semana sobre {dem_res.dias_observados} días OBSERVADA)."
+                f"(estacionalidad por día de la semana sobre {dem_res.dias_observados} días observados)."
             )
 
     # 3. Tránsito confiable e incertidumbres
@@ -215,7 +220,7 @@ def _build_justification(
 
     if trn_res.incertidumbres:
         codigos_inc = ", ".join(
-            f"{inc.codigo_alerta.value} ({inc.saldo_pendiente} und., OC #{inc.orden_id})"
+            f"{etiqueta_alerta(inc.codigo_alerta)} ({inc.saldo_pendiente} und., OC #{inc.orden_id})"
             for inc in trn_res.incertidumbres
         )
         partes.append(f"Incertidumbres de tránsito excluidas del cálculo: {codigos_inc}.")
@@ -249,14 +254,14 @@ def _build_justification(
         partes.append(ajuste)
 
         if inversion_cop is None:
-            partes.append("Inversión en COP desconocida por costo unitario nulo.")
+            partes.append("Sin costo unitario registrado: inversión en COP no disponible.")
         else:
             partes.append(f"Inversión estimada: ${inversion_cop:,} COP.")
 
-    # 5. Códigos de alerta resumidos si existen
+    # 5. Etiquetas de alerta resumidas si existen
     if alertas:
-        codigos = ", ".join(dict.fromkeys(a.codigo.value for a in alertas))
-        partes.append(f"Alertas: {codigos}.")
+        etiquetas = ", ".join(dict.fromkeys(etiqueta_alerta(a.codigo) for a in alertas))
+        partes.append(f"Alertas: {etiquetas}.")
 
     return " ".join(partes)
 

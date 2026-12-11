@@ -13,7 +13,7 @@ from typing import Any
 
 from src.data.integrity import verify_dataset_integrity
 from src.data.loader import load_dataset
-from src.domain.enums import CodigoAlerta, PrioridadAbastecimiento
+from src.domain.enums import CodigoAlerta, PrioridadAbastecimiento, etiqueta_alerta
 from src.domain.exceptions import (
     AuthorizationError,
     DatasetValidationError,
@@ -427,7 +427,7 @@ def render_table(
                 inv_str = f"${rec.inversion_cop:,}"
 
             alertas_str = (
-                ", ".join(dict.fromkeys(a.codigo.value for a in rec.alertas))
+                ", ".join(dict.fromkeys(etiqueta_alerta(a.codigo) for a in rec.alertas))
                 if rec.alertas
                 else "-"
             )
