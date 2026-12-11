@@ -10,6 +10,7 @@ from src.domain.models import AlertaAbastecimiento, Bodega, VentaDiaria
 from src.domain.results import ResultadoDemanda
 
 MIN_DIAS_ESTACIONAL = 28
+MAX_HORIZONTE_DIAS = 365
 
 _NOMBRES_DIA_SEMANA: tuple[str, ...] = (
     "lunes",
@@ -26,12 +27,18 @@ def validate_horizon_and_cutoff(
     fecha_corte: date,
     horizonte_dias: int,
 ) -> tuple[date, date]:
-    """Valida la fecha de corte explícita y el horizonte H >= 1, retornando [inicio, fin]."""
+    """Valida la fecha de corte explícita y el horizonte 1 <= H <= 365, retornando [inicio, fin]."""
     if isinstance(fecha_corte, datetime) or not isinstance(fecha_corte, date):
         raise ValueError("fecha_corte debe ser una fecha explícita (datetime.date).")
-    if isinstance(horizonte_dias, bool) or not isinstance(horizonte_dias, int) or horizonte_dias < 1:
+    if (
+        isinstance(horizonte_dias, bool)
+        or not isinstance(horizonte_dias, int)
+        or horizonte_dias < 1
+        or horizonte_dias > MAX_HORIZONTE_DIAS
+    ):
         raise ValueError(
-            f"horizonte_dias debe ser un entero mayor o igual a 1 (recibido: {horizonte_dias!r})."
+            f"horizonte_dias debe ser un entero entre 1 y {MAX_HORIZONTE_DIAS} "
+            f"(recibido: {horizonte_dias!r})."
         )
     fecha_inicio = fecha_corte + timedelta(days=1)
     fecha_fin = fecha_corte + timedelta(days=horizonte_dias)

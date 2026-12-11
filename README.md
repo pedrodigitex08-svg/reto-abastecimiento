@@ -60,7 +60,7 @@ reto-abastecimiento/
 │   ├── index.html
 │   ├── styles.css
 │   └── app.js
-├── tests/                                   # Suite pytest (53 pruebas)
+├── tests/                                   # Suite pytest (57 pruebas)
 │   ├── conftest.py
 │   ├── test_integrity_and_loader.py
 │   ├── test_permissions.py
@@ -139,7 +139,7 @@ Con horizonte de **14 días** y usuario `9001` (todas las sedes): **140 pares ev
 - **Integridad SHA-256:** el verificador [`src/data/integrity.py`](src/data/integrity.py) valida hash y tamaño de `data/dataset.json` contra `data/manifest_sha256.json` antes de cargar datos. Si el archivo cambia, la ejecución se detiene.
 - **Permisos validados en servidor:** la cabecera `X-Actor-Id` se contrasta contra `usuarios_prueba` y `usuario_sede_permisos` relacionando bodegas por `bodega.sede_id`. Sin cabecera devuelve **401**; usuario inexistente, sin permiso (`9004`) o sede fuera de alcance devuelve **403**.
 - **Validación defensiva y solo lectura:** parámetros fuera de rango (`horizonte_dias` fuera de `1..365`, `sede_id < 1`, prioridad inválida) devuelven **422**. La API solo expone endpoints `GET` (cualquier escritura responde **405**).
-- **Cabeceras HTTP de seguridad en todas las respuestas:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy` restrictivo, `Content-Security-Policy` local (`default-src 'self'`) y `Cache-Control: no-store` en `/api/*`.
+- **Cabeceras HTTP de seguridad en todas las respuestas:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy` restrictivo, `Content-Security-Policy` local (`default-src 'self'`) y `Cache-Control: no-store` en `/api/*`. Swagger UI (`/docs`) y ReDoc (`/redoc`) se deshabilitan explícitamente (`docs_url=None`, `redoc_url=None`) porque dependen de CDNs externos; el contrato OpenAPI sigue disponible 100 % offline en `/openapi.json`.
 - **Vista web 100 % offline:** cero enlaces a CDNs o fuentes externas. Cada consulta exitosa se guarda en `localStorage` por usuario y horizonte; si falla la red o el servidor, se muestra el banner **"Modo sin conexión — mostrando último corte guardado"** manteniendo operativos los filtros, el detalle **"Ver por qué"**, la exportación CSV e impresión.
 
 ---
@@ -186,13 +186,14 @@ python -m pip install -r requirements.txt
 .\.venv\Scripts\uvicorn.exe src.api.app:app --host 127.0.0.1 --port 8000
 ```
 - **Vista web (100 % offline):** http://127.0.0.1:8000
-- **Documentación OpenAPI:** http://127.0.0.1:8000/docs
+- **Esquema OpenAPI (100 % offline):** http://127.0.0.1:8000/openapi.json *(Swagger UI externo deshabilitado para garantizar operación sin internet y CSP estricta)*
 - **Salud e integridad:** http://127.0.0.1:8000/health
 
 | Endpoint (`GET`) | Cabecera | Propósito |
 |---|---|---|
 | `/` | — | Vista web local (`web/index.html`) |
 | `/health` | — | Estado, validación SHA-256, `fecha_corte` y conteos |
+| `/openapi.json` | — | Esquema OpenAPI 100 % offline (sin Swagger UI/CDN externo) |
 | `/api/usuarios` | — | Lista de usuarios de prueba y sedes permitidas |
 | `/api/sedes` | `X-Actor-Id` | Sedes autorizadas con `color_identidad` y `color_texto` |
 | `/api/recomendaciones` | `X-Actor-Id` | Plan filtrado (`horizonte_dias`, `sede_id`, `prioridad`, `solo_con_compra`, `solo_alertas`) |
@@ -204,7 +205,7 @@ python -m pip install -r requirements.txt
 ```powershell
 .\.venv\Scripts\pytest.exe -v
 ```
-Ejecuta las **53 pruebas** de integridad SHA-256, solo lectura sobre `data/`, permisos por sede, reglas de negocio, casos borde, API y CLI.
+Ejecuta las **57 pruebas** de integridad SHA-256, solo lectura sobre `data/`, permisos por sede, reglas de negocio, casos borde, API y CLI.
 
 ---
 

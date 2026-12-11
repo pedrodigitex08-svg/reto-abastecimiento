@@ -1,6 +1,7 @@
 """Capa de servicios de negocio puros del motor de abastecimiento SIRUMBA."""
 
 from src.services.demand import (
+    MAX_HORIZONTE_DIAS,
     MIN_DIAS_ESTACIONAL,
     calculate_demand,
     validate_horizon_and_cutoff,
@@ -11,6 +12,7 @@ from src.services.replenishment import PRIORIDAD_ORDEN, generate_replenishment_p
 from src.services.transit import evaluate_transit
 
 __all__ = [
+    "MAX_HORIZONTE_DIAS",
     "MIN_DIAS_ESTACIONAL",
     "PRIORIDAD_ORDEN",
     "calculate_demand",

@@ -388,16 +388,62 @@ def test_horizonte_configurable_escala_demanda_y_actualiza_transito_en_h30(
     assert CodigoAlerta.ENTREGA_FUERA_HORIZONTE not in _alert_codes(p30[(10, 102)])
 
 
-@pytest.mark.parametrize("horizonte_invalido", [0, -1, -14, True, False])
+@pytest.mark.parametrize("horizonte_invalido", [0, -1, -14, 366, 1000, True, False])
 def test_validacion_defensiva_horizonte_invalido(
     dataset: DatasetSIRUMBA,
     horizonte_invalido: int,
 ) -> None:
-    """Horizontes <= 0 o booleanos deben rechazarse con ValueError."""
+    """Horizontes fuera de [1, 365] o booleanos deben rechazarse con ValueError."""
     with pytest.raises(ValueError):
         generate_replenishment_plan(
             dataset, usuario_id=9001, horizonte_dias=horizonte_invalido
         )
+
+
+def test_alerta_supera_stock_maximo_distingue_horizonte_vs_multiplo_comercial(
+    dataset: DatasetSIRUMBA,
+    plan_9001_14d: ResumenAbastecimiento,
+) -> None:
+    """Distingue cuando el exceso sobre existencia_maxima viene del lote vs. del horizonte."""
+    flagged_14 = [
+        r
+        for r in plan_9001_14d.recomendaciones
+        if CodigoAlerta.SUPERA_STOCK_MAXIMO_POR_MULTIPLO in _alert_codes(r)
+    ]
+
+    caso_solo_multiplo = next(
+        r
+        for r in flagged_14
+        if r.desglose.stock_objetivo is not None
+        and r.desglose.existencia_maxima is not None
+        and r.desglose.stock_objetivo <= r.desglose.existencia_maxima
+    )
+    alerta_mult = next(
+        a
+        for a in caso_solo_multiplo.alertas
+        if a.codigo == CodigoAlerta.SUPERA_STOCK_MAXIMO_POR_MULTIPLO
+    )
+    assert "restricciones comerciales" in alerta_mult.mensaje.lower()
+    assert "ya supera existencia_maxima" not in alerta_mult.mensaje.lower()
+    assert "mínimo/lote del proveedor" in caso_solo_multiplo.justificacion.lower()
+
+    plan_30 = generate_replenishment_plan(dataset, usuario_id=9001, horizonte_dias=30)
+    caso_horizonte = next(
+        r
+        for r in plan_30.recomendaciones
+        if CodigoAlerta.SUPERA_STOCK_MAXIMO_POR_MULTIPLO in _alert_codes(r)
+        and r.desglose.stock_objetivo is not None
+        and r.desglose.existencia_maxima is not None
+        and r.desglose.stock_objetivo > r.desglose.existencia_maxima
+    )
+    alerta_hor = next(
+        a
+        for a in caso_horizonte.alertas
+        if a.codigo == CodigoAlerta.SUPERA_STOCK_MAXIMO_POR_MULTIPLO
+    )
+    assert "horizonte de 30 días" in alerta_hor.mensaje.lower()
+    assert "ya supera existencia_maxima" in alerta_hor.mensaje.lower()
+    assert "horizonte de 30 días" in caso_horizonte.justificacion.lower()
 
 
 @pytest.mark.parametrize(

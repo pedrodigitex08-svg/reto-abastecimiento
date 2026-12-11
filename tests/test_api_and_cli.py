@@ -55,6 +55,20 @@ def test_api_es_estrictamente_solo_lectura(api_client: TestClient) -> None:
         assert resp.status_code == 405
 
 
+def test_docs_externos_deshabilitados_y_openapi_json_offline_activo(
+    api_client: TestClient,
+) -> None:
+    """/docs y /redoc están deshabilitados por CSP/offline; /openapi.json responde 200 local."""
+    assert api_client.get("/docs").status_code == 404
+    assert api_client.get("/redoc").status_code == 404
+
+    resp_schema = api_client.get("/openapi.json")
+    assert resp_schema.status_code == 200
+    schema = resp_schema.json()
+    assert "/api/recomendaciones" in schema["paths"]
+    assert "/health" in schema["paths"]
+
+
 # ---------------------------------------------------------------------------
 # 2. Usuarios, sedes y autorización por X-Actor-Id
 # ---------------------------------------------------------------------------

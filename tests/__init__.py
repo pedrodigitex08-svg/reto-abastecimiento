@@ -1,1 +1,1 @@
-"""Suite de pruebas automatizadas con pytest (se implementará en la Fase 3)."""
+"""Suite de pruebas automatizadas con pytest para el motor de abastecimiento SIRUMBA."""

@@ -82,6 +82,8 @@ def create_app(
             "por producto y bodega/sede."
         ),
         version="1.0.0",
+        docs_url=None,
+        redoc_url=None,
     )
 
     application.state.dataset = dataset

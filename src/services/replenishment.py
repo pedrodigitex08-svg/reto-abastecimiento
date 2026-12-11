@@ -103,7 +103,6 @@ def _apply_commercial_constraints(
 
 def _classify_priority(
     *,
-    bodega: Bodega,
     disponibilidad_real: int | None,
     transito_confiable: int,
     cantidad_recomendada: int | None,
@@ -113,7 +112,7 @@ def _classify_priority(
     horizonte_dias: int,
     nivel: InventarioExistenciaNivel | None,
 ) -> PrioridadAbastecimiento:
-    """Asigna la prioridad determinística de abastecimiento según sección 3.8 del plan."""
+    """Asigna la prioridad determinística de abastecimiento."""
     if disponibilidad_real is None or cantidad_recomendada is None:
         return PrioridadAbastecimiento.REQUIERE_REVISION
 
@@ -139,11 +138,6 @@ def _classify_priority(
     ):
         return PrioridadAbastecimiento.ALTA
 
-    if bodega.tipo_bodega == TipoBodega.DISTRIBUCION or not bodega.permite_ventas:
-        if existencia_minima is not None and disponibilidad_real >= existencia_minima:
-            return PrioridadAbastecimiento.BAJA
-        return PrioridadAbastecimiento.MEDIA
-
     if (
         demanda_estimada is not None
         and (disponibilidad_real + transito_confiable) >= demanda_estimada
@@ -165,6 +159,7 @@ def _build_justification(
     stock_objetivo: float | None,
     necesidad_neta: int | None,
     cantidad_recomendada: int | None,
+    stock_proyectado_post_compra: int | None,
     inversion_cop: int | None,
     prioridad: PrioridadAbastecimiento,
     alertas: tuple[AlertaAbastecimiento, ...],
@@ -268,6 +263,26 @@ def _build_justification(
             partes.append("Sin costo unitario registrado: inversión en COP no disponible.")
         else:
             partes.append(f"Inversión estimada: ${inversion_cop:,} COP.")
+
+        if (
+            nivel is not None
+            and nivel.existencia_maxima is not None
+            and stock_proyectado_post_compra is not None
+            and stock_proyectado_post_compra > nivel.existencia_maxima
+        ):
+            if stock_objetivo is not None and stock_objetivo > nivel.existencia_maxima:
+                partes.append(
+                    f"El stock objetivo para el horizonte de {dem_res.horizonte_dias} días "
+                    f"({stock_objetivo:.2f} und.) ya supera el máximo configurado "
+                    f"({nivel.existencia_maxima} und.), proyectando {stock_proyectado_post_compra} und. "
+                    "tras el ajuste comercial."
+                )
+            else:
+                partes.append(
+                    f"Al ajustar al mínimo/lote del proveedor, el stock proyectado "
+                    f"({stock_proyectado_post_compra} und.) supera el máximo configurado "
+                    f"({nivel.existencia_maxima} und.)."
+                )
 
     # 5. Etiquetas de alerta resumidas si existen
     if alertas:
@@ -488,16 +503,30 @@ def generate_replenishment_plan(
                         and nivel.existencia_maxima is not None
                         and stock_proyectado_post_compra > nivel.existencia_maxima
                     ):
+                        min_txt = condicion.cantidad_minima_compra if condicion else "N/A"
+                        mult_txt = condicion.multiplo_compra if condicion else "N/A"
+                        if (
+                            stock_objetivo is not None
+                            and stock_objetivo > nivel.existencia_maxima
+                        ):
+                            msg_max = (
+                                f"El stock objetivo para el horizonte de {horizonte_dias} días "
+                                f"({stock_objetivo:.2f} und.) ya supera existencia_maxima "
+                                f"({nivel.existencia_maxima} und.) antes del ajuste comercial; "
+                                f"con mínimo={min_txt} y múltiplo={mult_txt}, el stock proyectado "
+                                f"alcanza {stock_proyectado_post_compra} und."
+                            )
+                        else:
+                            msg_max = (
+                                f"Al aplicar las restricciones comerciales (mínimo={min_txt}, "
+                                f"múltiplo={mult_txt}), el stock proyectado "
+                                f"({stock_proyectado_post_compra} und.) supera existencia_maxima "
+                                f"({nivel.existencia_maxima} und.)."
+                            )
                         alertas.append(
                             AlertaAbastecimiento(
                                 codigo=CodigoAlerta.SUPERA_STOCK_MAXIMO_POR_MULTIPLO,
-                                mensaje=(
-                                    f"Al aplicar las restricciones comerciales (mínimo="
-                                    f"{condicion.cantidad_minima_compra if condicion else 'N/A'}, "
-                                    f"múltiplo={condicion.multiplo_compra if condicion else 'N/A'}), "
-                                    f"el stock proyectado ({stock_proyectado_post_compra} und.) "
-                                    f"supera existencia_maxima ({nivel.existencia_maxima} und.)."
-                                ),
+                                mensaje=msg_max,
                             )
                         )
 
@@ -522,7 +551,6 @@ def generate_replenishment_plan(
                 inversion_cop = cantidad_recomendada * costo_unitario
 
             prioridad = _classify_priority(
-                bodega=bodega,
                 disponibilidad_real=inv_res.disponibilidad_real,
                 transito_confiable=trn_res.transito_confiable,
                 cantidad_recomendada=cantidad_recomendada,
@@ -545,6 +573,7 @@ def generate_replenishment_plan(
                 stock_objetivo=stock_objetivo,
                 necesidad_neta=necesidad_neta,
                 cantidad_recomendada=cantidad_recomendada,
+                stock_proyectado_post_compra=stock_proyectado_post_compra,
                 inversion_cop=inversion_cop,
                 prioridad=prioridad,
                 alertas=alertas_tupla,
