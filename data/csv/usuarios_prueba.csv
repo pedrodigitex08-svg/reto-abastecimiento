@@ -1,0 +1,5 @@
+﻿id,nombre,permiso_consulta
+9001,Compras central DEMO,1
+9002,Encargado Rodadero DEMO,1
+9003,Encargado Libano Garagoa DEMO,1
+9004,Sin permiso DEMO,0

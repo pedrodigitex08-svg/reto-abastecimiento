@@ -1,0 +1,6 @@
+﻿id,codigo,nombre,color_identidad,color_texto,zona_horaria,activa
+1,LIB,Líbano,#000704,#FEFFFB,America/Bogota,1
+2,ROD,Rodadero,#00416A,#FEFFFB,America/Bogota,1
+3,GAR,Garagoa,#FBBF0F,#000704,America/Bogota,1
+4,AVR,Av. del Río,#FF0800,#FEFFFB,America/Bogota,1
+5,DIS,Bodega de Distribución,#FF7A00,#000704,America/Bogota,1

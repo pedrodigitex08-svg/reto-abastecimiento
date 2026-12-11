@@ -1,0 +1,13 @@
+﻿id,producto_id,codigo,nombre,cantidad_unidades,permite_venta,activo
+1001,1,DEMO-PRES-1001,Paquete x 6,6,1,1
+1002,1,DEMO-PRES-1002,Paquete x 24,24,1,1
+1003,2,DEMO-PRES-1003,Paquete x 6,6,1,1
+1004,2,DEMO-PRES-1004,Paquete x 12,12,1,1
+1005,9,DEMO-PRES-1005,Paquete x 6,6,1,1
+1006,10,DEMO-PRES-1006,Paquete x 6,6,1,1
+1007,11,DEMO-PRES-1007,Paquete x 6,6,1,1
+1008,12,DEMO-PRES-1008,Paquete x 6,6,1,1
+1009,23,DEMO-PRES-1009,Paquete x 6,6,1,1
+1010,24,DEMO-PRES-1010,Paquete x 4,4,1,1
+1011,25,DEMO-PRES-1011,Paquete x 6,6,1,1
+1012,26,DEMO-PRES-1012,Paquete x 6,6,1,1

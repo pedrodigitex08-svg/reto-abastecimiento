@@ -1,0 +1,106 @@
+{
+  "README.md": {
+    "sha256": "079d7a098f1dc51f62fa393284680e1864ae462ebbf6ac0dea03a8b3d0d781b5",
+    "bytes": 5586
+  },
+  "csv/bodegas.csv": {
+    "sha256": "a97d62343b77901ba429878e63972a4c80ea21badec1fbaeb7a19281b55339bf",
+    "bytes": 365
+  },
+  "csv/cobertura_ventas.csv": {
+    "sha256": "06dcd991fe0e81171c868f616eb7e606d76bc6078b4bbb10d43374bfaaa044b0",
+    "bytes": 11739
+  },
+  "csv/combo_detalles.csv": {
+    "sha256": "da5944a30d9ad4f195ab6a1555235c117fbae027a2950a2caa745e50a46cdae6",
+    "bytes": 188
+  },
+  "csv/combos.csv": {
+    "sha256": "0b7b7852cf848d4e894af665f3c527194eae99550205634f4a0c199e7dd6c8ca",
+    "bytes": 225
+  },
+  "csv/compras_pendientes.csv": {
+    "sha256": "551dd5a87988bdf75426ad970814173d596b1f2873774e4624364d631af83104",
+    "bytes": 2010
+  },
+  "csv/condiciones_compra.csv": {
+    "sha256": "f7c3d05654ea94f8453bb52dc83b7106b137aba88717f8250ff1524a1c2f16c7",
+    "bytes": 1255
+  },
+  "csv/grupos_inventario.csv": {
+    "sha256": "7ff35ee0a47b235df6e3a92c9be0e634ae1fc5cabc9dd8de24eecb34b79e1094",
+    "bytes": 326
+  },
+  "csv/inventario_existencia_niveles.csv": {
+    "sha256": "75c355c0f060bcb2a5eb5c31309e668cde53c4ffb5259d8722a9624a986cbb66",
+    "bytes": 4098
+  },
+  "csv/marcas.csv": {
+    "sha256": "2bfb7a6e8e20ef8a74c611a1f57a82cfa59b2b643b1bd79f42c34d58c7dff8e2",
+    "bytes": 442
+  },
+  "csv/ordenes_compra_operativas.csv": {
+    "sha256": "7c59f48e5e45f1be26a19acbbfee4df4a07fa9efcd3f154f277ad5fdcb647cbf",
+    "bytes": 2454
+  },
+  "csv/ordenes_compra_operativas_detalles.csv": {
+    "sha256": "047abf682f6d52eaad634106b4e92897441e1ffc5c62a0b5671b0e36e9d9c7d3",
+    "bytes": 2256
+  },
+  "csv/producto_existencias.csv": {
+    "sha256": "521cfad3b93ccafd22ca8201769bd5dfad989c495afb9590bd1583f27475e7eb",
+    "bytes": 6100
+  },
+  "csv/producto_presentaciones.csv": {
+    "sha256": "33be39068b7432520160468f62622f0d312eb7750e4107f90ff8266fce5988d7",
+    "bytes": 575
+  },
+  "csv/productos.csv": {
+    "sha256": "167f9b5c3ef8ada2b949a6ba6360c247d526a72f00c3b048cbf5dac22a03e474",
+    "bytes": 2813
+  },
+  "csv/proveedores.csv": {
+    "sha256": "94900ba5247b27fbbf6b5e6d386065b7c82e8df88a37f0f8b0458f4d65c0e4ea",
+    "bytes": 79
+  },
+  "csv/sedes.csv": {
+    "sha256": "8f821bbd2250256621c20f34bd96af1ed6bd3f2c5bf4daca7a98b950df519bd8",
+    "bytes": 331
+  },
+  "csv/terceros.csv": {
+    "sha256": "49d10dfc933ae93ac5add3ba7feefb8fc6a6716186939a63e959ac316939f508",
+    "bytes": 259
+  },
+  "csv/usuario_sede_permisos.csv": {
+    "sha256": "da708a88c2a49d82d8936ddee0e60bafabf100b37db9ceae865d5a277a87494e",
+    "bytes": 87
+  },
+  "csv/usuarios_prueba.csv": {
+    "sha256": "cca7ae547b8ced95f2b269639bae6bbe731386f9e3df352f64672682ddf0fcc3",
+    "bytes": 155
+  },
+  "csv/venta_recibo_detalles.csv": {
+    "sha256": "7acc752290cc99ba643c30a85dc8bd52f41e6ea4f43a943f7e01259faf3e67b3",
+    "bytes": 600473
+  },
+  "csv/venta_recibos.csv": {
+    "sha256": "0d3ac038b8ac998fe23c3056f62a93c0fbc120fe1e33e006cea5b617369a4bfb",
+    "bytes": 819501
+  },
+  "csv/ventas_diarias.csv": {
+    "sha256": "c55b676f5d7bc9ee2ed480adeaa2afae4de8a7c0d1429ce0c008e23f413b92da",
+    "bytes": 485364
+  },
+  "dataset.json": {
+    "sha256": "a5b8339594d86c1830d0d7aea145eb55b7d8355672b2b5fa5586944f4a9769a1",
+    "bytes": 7879330
+  },
+  "docs/README.md": {
+    "sha256": "3711b04e1ac515e94987d5e77ab6fc38fe27cef0ae29b566cb540f3dc9edcfc3",
+    "bytes": 10202
+  },
+  "metadatos.json": {
+    "sha256": "b43a2d482324510a24e7355d0ac9fa1771a3bf1bbc856baed28a96280f36dcf0",
+    "bytes": 1077
+  }
+}
