@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SIRUMBA — Motor de Recomendación de Abastecimiento</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">S</div>
+        <div>
+          <h1>SIRUMBA · Abastecimiento</h1>
+          <p class="brand-subtitle">Motor determinístico auditable · Solo lectura (sin emisión de órdenes)</p>
+        </div>
+      </div>
+
+      <div class="status-group" aria-label="Estado del sistema">
+        <span class="meta-pill" id="badge-corte" title="Fecha de corte explícita del conjunto de datos">
+          Corte: <strong>2026-12-10</strong>
+        </span>
+        <span class="meta-pill pill-verified" id="badge-sha" title="Verificación de integridad criptográfica">
+          SHA-256 verificado
+        </span>
+        <span class="meta-pill pill-online" id="badge-conexion" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="texto-conexion">En línea</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <div class="offline-banner hidden" id="offline-banner" role="alert">
+    <div class="container offline-banner-inner">
+      <strong id="offline-banner-title">Modo sin conexión — mostrando último corte guardado</strong>
+      <span id="offline-banner-detail"></span>
+    </div>
+  </div>
+
+  <main class="container main-content">
+    <!-- Barra de controles -->
+    <section class="controls-card" aria-label="Filtros y parámetros de consulta">
+      <div class="controls-row controls-row-primary">
+        <div class="control-group control-user">
+          <label for="select-usuario">Usuario de prueba (X-Actor-Id)</label>
+          <select id="select-usuario" aria-label="Seleccionar usuario de prueba"></select>
+        </div>
+
+        <div class="control-group control-horizon">
+          <label for="input-horizonte">Horizonte de compra (días)</label>
+          <div class="horizon-controls">
+            <div class="quick-buttons" role="group" aria-label="Horizontes rápidos">
+              <button type="button" class="btn-chip" data-horizon="7">7 días</button>
+              <button type="button" class="btn-chip active" data-horizon="14">14 días</button>
+              <button type="button" class="btn-chip" data-horizon="30">30 días</button>
+            </div>
+            <div class="horizon-input-wrap">
+              <input id="input-horizonte" type="number" min="1" max="365" value="14" aria-label="Horizonte en días">
+              <button type="button" class="btn btn-secondary" id="btn-aplicar-horizonte">Aplicar</button>
+            </div>
+          </div>
+          <small class="horizon-range" id="texto-rango-horizonte">Proyección: 2026-12-11 a 2026-12-24</small>
+        </div>
+
+        <div class="control-group control-actions no-print">
+          <label>Acciones de reporte</label>
+          <div class="action-buttons">
+            <button type="button" class="btn btn-primary" id="btn-exportar-csv">Exportar CSV</button>
+            <button type="button" class="btn btn-secondary" id="btn-imprimir">Imprimir reporte</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-row controls-row-sedes">
+        <div class="control-group control-sedes">
+          <span class="control-label">Sedes autorizadas</span>
+          <div class="sede-pills" id="sede-pills" role="group" aria-label="Filtrar por sede"></div>
+        </div>
+      </div>
+
+      <div class="controls-row controls-row-filters">
+        <div class="control-group">
+          <label for="select-prioridad">Prioridad</label>
+          <select id="select-prioridad">
+            <option value="">Todas las prioridades</option>
+            <option value="REQUIERE_REVISION">Requiere revisión</option>
+            <option value="CRITICA">Crítica</option>
+            <option value="ALTA">Alta</option>
+            <option value="MEDIA">Media</option>
+            <option value="BAJA">Baja</option>
+            <option value="SIN_COMPRA">Sin compra</option>
+          </select>
+        </div>
+
+        <div class="control-group control-search">
+          <label for="input-buscar">Buscar producto</label>
+          <input
+            id="input-buscar"
+            type="search"
+            placeholder="Nombre, código, marca, categoría o proveedor..."
+            autocomplete="off"
+          >
+        </div>
+
+        <div class="control-group control-toggles">
+          <span class="control-label">Filtros rápidos</span>
+          <div class="toggle-list">
+            <label class="toggle-item">
+              <input type="checkbox" id="toggle-solo-compra">
+              <span>Solo con compra</span>
+            </label>
+            <label class="toggle-item">
+              <input type="checkbox" id="toggle-solo-alertas">
+              <span>Solo con alertas</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel de error de autorización / validación -->
+    <section class="error-panel hidden" id="error-panel" role="alert">
+      <div class="error-badge" id="error-code">HTTP 403</div>
+      <div class="error-body">
+        <h2 id="error-title">Acceso denegado por el servidor</h2>
+        <p id="error-message"></p>
+      </div>
+    </section>
+
+    <!-- Tarjetas KPI -->
+    <section class="kpi-grid" id="kpi-section" aria-label="Indicadores resumen">
+      <article class="kpi-card kpi-investment">
+        <span class="kpi-label">Inversión estimada (COP)</span>
+        <strong class="kpi-value" id="kpi-inversion">$0</strong>
+        <span class="kpi-sub" id="kpi-inversion-sub">Calculada solo con costos conocidos</span>
+      </article>
+
+      <article class="kpi-card kpi-buy">
+        <span class="kpi-label">Productos a comprar</span>
+        <strong class="kpi-value" id="kpi-comprar">0</strong>
+        <span class="kpi-sub" id="kpi-comprar-sub">de 0 pares visibles</span>
+      </article>
+
+      <article class="kpi-card kpi-urgent">
+        <span class="kpi-label">Críticos / Requieren revisión</span>
+        <strong class="kpi-value" id="kpi-urgentes">0</strong>
+        <span class="kpi-sub" id="kpi-urgentes-sub">0 críticos · 0 revisión</span>
+      </article>
+
+      <article class="kpi-card kpi-alerts">
+        <span class="kpi-label">Alertas de datos</span>
+        <strong class="kpi-value" id="kpi-alertas">0</strong>
+        <span class="kpi-sub" id="kpi-alertas-sub">0 ítems con costo desconocido</span>
+      </article>
+    </section>
+
+    <!-- Tabla principal de recomendaciones -->
+    <section class="table-card" id="table-section" aria-label="Tabla de recomendaciones de abastecimiento">
+      <div class="table-header">
+        <div>
+          <h2>Recomendaciones de compra por producto y bodega</h2>
+          <p class="table-meta" id="table-meta">Cargando datos...</p>
+        </div>
+        <div class="priority-legend" aria-label="Leyenda de prioridades">
+          <span class="prio-badge prio-REQUIERE_REVISION">Revisión</span>
+          <span class="prio-badge prio-CRITICA">Crítica</span>
+          <span class="prio-badge prio-ALTA">Alta</span>
+          <span class="prio-badge prio-MEDIA">Media</span>
+          <span class="prio-badge prio-BAJA">Baja</span>
+          <span class="prio-badge prio-SIN_COMPRA">Sin compra</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="rec-table">
+          <thead>
+            <tr>
+              <th>Prioridad</th>
+              <th>Sede / Bodega</th>
+              <th>Producto</th>
+              <th class="num">Demanda est.</th>
+              <th class="num">Disp. real</th>
+              <th class="num">Tránsito</th>
+              <th class="num">Cant. recom.</th>
+              <th class="num">Inversión COP</th>
+              <th>Alertas</th>
+              <th class="no-print">Detalle</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-recomendaciones">
+            <tr>
+              <td colspan="10" class="empty-cell">Cargando recomendaciones...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Sección colapsable de productos excluidos -->
+    <section class="excluded-card" id="excluded-section">
+      <details id="details-excluidos">
+        <summary>
+          <span>Productos excluidos del cálculo</span>
+          <span class="count-chip" id="excluded-count">0</span>
+        </summary>
+        <p class="excluded-intro">
+          Los siguientes productos del catálogo se excluyen deliberadamente de las recomendaciones de compra
+          por estar inactivos o no controlar inventario, manteniendo su historial íntegro para trazabilidad.
+        </p>
+        <div class="excluded-list" id="excluded-list"></div>
+      </details>
+    </section>
+  </main>
+
+  <!-- Modal "Ver por qué" -->
+  <div class="modal-backdrop hidden" id="detail-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <div class="modal-badges" id="modal-badges"></div>
+          <h2 id="modal-title">Detalle del cálculo</h2>
+          <p class="modal-subtitle" id="modal-subtitle"></p>
+        </div>
+        <button type="button" class="modal-close" id="btn-cerrar-modal" aria-label="Cerrar detalle">&times;</button>
+      </div>
+
+      <div class="modal-body" id="modal-body"></div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-cerrar-modal-footer">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

@@ -1,1 +1,5 @@
-"""Capa de API REST con FastAPI (se implementará en la Fase 4)."""
+"""Capa de API REST segura con FastAPI para SIRUMBA."""
+
+from src.api.app import app, create_app
+
+__all__ = ["app", "create_app"]

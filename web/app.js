@@ -1,0 +1,892 @@
+/* SIRUMBA — Cliente web 100 % offline con respaldo automático en localStorage */
+
+"use strict";
+
+const STORAGE_USERS_KEY = "sirumba_cache_usuarios_v1";
+const STORAGE_HEALTH_KEY = "sirumba_cache_health_v1";
+const STORAGE_LAST_CTX_KEY = "sirumba_last_context_v1";
+
+const PRIORIDAD_LABELS = {
+  REQUIERE_REVISION: "Requiere revisión",
+  CRITICA: "Crítica",
+  ALTA: "Alta",
+  MEDIA: "Media",
+  BAJA: "Baja",
+  SIN_COMPRA: "Sin compra",
+};
+
+const ALERTA_LABELS = {
+  STOCK_DESCONOCIDO: "Stock desconocido",
+  INCONSISTENCIA_RESERVA_SUPERA_SALDO: "Reserva > saldo",
+  COSTO_DESCONOCIDO: "Costo desconocido",
+  NIVEL_NO_CONFIGURADO: "Nivel no configurado",
+  HISTORIAL_CORTO: "Historial corto",
+  SIN_HISTORIAL: "Sin historial",
+  BODEGA_DISTRIBUCION_SIN_VENTAS_DIRECTAS: "Distribución sin ventas",
+  ENTREGA_VENCIDA: "Entrega vencida",
+  ENTREGA_SIN_FECHA: "Entrega sin fecha",
+  ENTREGA_FUERA_HORIZONTE: "Entrega fuera horizonte",
+  ORDEN_APROBADA_NO_ENVIADA: "OC aprobada no enviada",
+  SUPERA_STOCK_MAXIMO_POR_MULTIPLO: "Supera máx. por múltiplo",
+};
+
+const CRITICAL_ALERTS = new Set([
+  "STOCK_DESCONOCIDO",
+  "INCONSISTENCIA_RESERVA_SUPERA_SALDO",
+  "COSTO_DESCONOCIDO",
+]);
+
+const INFO_ALERTS = new Set([
+  "BODEGA_DISTRIBUCION_SIN_VENTAS_DIRECTAS",
+  "SUPERA_STOCK_MAXIMO_POR_MULTIPLO",
+]);
+
+const state = {
+  usuarios: [],
+  usuarioId: 9001,
+  horizonteDias: 14,
+  sedeId: null, // null = todas las sedes autorizadas
+  prioridad: "",
+  busqueda: "",
+  soloConCompra: false,
+  soloAlertas: false,
+  offlineMode: false,
+  lastSavedAt: null,
+  currentPayload: null,
+  visibleRows: [],
+  authBlocked: false,
+};
+
+const dom = {};
+
+function cacheKey(usuarioId, horizonteDias) {
+  return `sirumba_cache_u${usuarioId}_h${horizonteDias}_v1`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function formatCop(value) {
+  if (value === null || value === undefined) {
+    return "Desconocido";
+  }
+  return "$" + Number(value).toLocaleString("es-CO");
+}
+
+function formatNumber(value, decimals = 2) {
+  if (value === null || value === undefined) {
+    return "N/D";
+  }
+  return Number(value).toLocaleString("es-CO", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+}
+
+function formatTimestamp(isoString) {
+  if (!isoString) return "";
+  const dt = new Date(isoString);
+  if (Number.isNaN(dt.getTime())) return isoString;
+  return dt.toLocaleString("es-CO", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function safeStorageGet(key) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function safeStorageSet(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch (_err) {
+    // Ignora cuota llena o modo privado sin romper la interfaz
+  }
+}
+
+function setConnectionStatus(isOffline, savedAt = null) {
+  state.offlineMode = isOffline;
+  state.lastSavedAt = savedAt;
+
+  if (isOffline) {
+    dom.badgeConexion.classList.remove("pill-online");
+    dom.badgeConexion.classList.add("pill-offline");
+    dom.textoConexion.textContent = "Modo sin conexión";
+    dom.offlineBanner.classList.remove("hidden");
+    dom.offlineBannerDetail.textContent = savedAt
+      ? `Respaldo local guardado el ${formatTimestamp(savedAt)}. Filtros, detalle, CSV e impresión siguen operativos.`
+      : "Sin conexión al servidor y sin respaldo previo para esta combinación.";
+  } else {
+    dom.badgeConexion.classList.remove("pill-offline");
+    dom.badgeConexion.classList.add("pill-online");
+    dom.textoConexion.textContent = "En línea";
+    dom.offlineBanner.classList.add("hidden");
+  }
+}
+
+function showErrorPanel(statusCode, title, message) {
+  state.authBlocked = true;
+  state.currentPayload = null;
+  state.visibleRows = [];
+
+  dom.errorCode.textContent = statusCode;
+  dom.errorTitle.textContent = title;
+  dom.errorMessage.textContent = message;
+  dom.errorPanel.classList.remove("hidden");
+
+  dom.kpiSection.classList.add("hidden");
+  dom.tableSection.classList.add("hidden");
+  dom.excludedSection.classList.add("hidden");
+  dom.sedePills.innerHTML = "";
+}
+
+function hideErrorPanel() {
+  state.authBlocked = false;
+  dom.errorPanel.classList.add("hidden");
+  dom.kpiSection.classList.remove("hidden");
+  dom.tableSection.classList.remove("hidden");
+  dom.excludedSection.classList.remove("hidden");
+}
+
+function updateHeaderMeta(healthData) {
+  if (!healthData) return;
+  if (healthData.fecha_corte) {
+    dom.badgeCorte.innerHTML = `Corte: <strong>${escapeHtml(healthData.fecha_corte)}</strong>`;
+  }
+  if (healthData.integridad_sha256 && healthData.integridad_sha256.valido) {
+    const sha = healthData.integridad_sha256.sha256 || "";
+    dom.badgeSha.textContent = "SHA-256 verificado";
+    dom.badgeSha.title = `dataset.json SHA-256: ${sha}`;
+  }
+}
+
+function renderUsersSelect() {
+  dom.selectUsuario.innerHTML = "";
+  for (const user of state.usuarios) {
+    const opt = document.createElement("option");
+    opt.value = String(user.id);
+    const sedesLabel = user.permiso_consulta
+      ? user.sedes_autorizadas.map((s) => s.codigo).join(", ")
+      : "SIN PERMISO";
+    opt.textContent = `${user.id} — ${user.nombre} (${sedesLabel})`;
+    if (user.id === state.usuarioId) {
+      opt.selected = true;
+    }
+    dom.selectUsuario.appendChild(opt);
+  }
+}
+
+function renderSedePills(sedes) {
+  dom.sedePills.innerHTML = "";
+  if (!sedes || sedes.length === 0) return;
+
+  const allBtn = document.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "sede-pill sede-pill-all" + (state.sedeId === null ? " active" : "");
+  allBtn.textContent = `Todas (${sedes.length})`;
+  allBtn.addEventListener("click", () => {
+    state.sedeId = null;
+    applyFiltersAndRender();
+  });
+  dom.sedePills.appendChild(allBtn);
+
+  for (const sede of sedes) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sede-pill" + (state.sedeId === sede.id ? " active" : "");
+    btn.style.backgroundColor = sede.color_identidad;
+    btn.style.color = sede.color_texto;
+    btn.textContent = `${sede.codigo} · ${sede.nombre}`;
+    btn.addEventListener("click", () => {
+      state.sedeId = state.sedeId === sede.id ? null : sede.id;
+      applyFiltersAndRender();
+    });
+    dom.sedePills.appendChild(btn);
+  }
+}
+
+function syncHorizonButtons() {
+  dom.inputHorizonte.value = String(state.horizonteDias);
+  for (const btn of dom.quickHorizonButtons) {
+    const h = Number(btn.dataset.horizon);
+    btn.classList.toggle("active", h === state.horizonteDias);
+  }
+}
+
+function computeFilteredRows() {
+  if (!state.currentPayload) return [];
+  const q = state.busqueda.trim().toLowerCase();
+
+  return state.currentPayload.recomendaciones.filter((rec) => {
+    if (state.sedeId !== null && rec.sede_id !== state.sedeId) {
+      return false;
+    }
+    if (state.prioridad && rec.prioridad !== state.prioridad) {
+      return false;
+    }
+    if (state.soloConCompra && !(rec.cantidad_recomendada > 0)) {
+      return false;
+    }
+    if (state.soloAlertas && (!rec.alertas || rec.alertas.length === 0)) {
+      return false;
+    }
+    if (q) {
+      const haystack = [
+        rec.producto_nombre,
+        rec.producto_codigo,
+        String(rec.producto_id),
+        rec.marca,
+        rec.grupo_inventario,
+        rec.proveedor_nombre || "",
+        rec.sede_nombre,
+        rec.sede_codigo,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderKpis(rows) {
+  let inversionConocida = 0;
+  let conCompra = 0;
+  let criticos = 0;
+  let revision = 0;
+  let conAlertas = 0;
+  let costoDesconocido = 0;
+
+  for (const rec of rows) {
+    if (rec.cantidad_recomendada > 0) {
+      conCompra += 1;
+      if (rec.inversion_cop !== null && rec.inversion_cop !== undefined) {
+        inversionConocida += rec.inversion_cop;
+      }
+    }
+    if (rec.prioridad === "CRITICA") criticos += 1;
+    if (rec.prioridad === "REQUIERE_REVISION") revision += 1;
+    if (rec.alertas && rec.alertas.length > 0) {
+      conAlertas += 1;
+      if (rec.alertas.some((a) => a.codigo === "COSTO_DESCONOCIDO")) {
+        costoDesconocido += 1;
+      }
+    }
+  }
+
+  dom.kpiInversion.textContent = formatCop(inversionConocida);
+  dom.kpiInversionSub.textContent =
+    costoDesconocido > 0
+      ? `Conocida (+ ${costoDesconocido} ítem(s) con costo desconocido)`
+      : "100 % de los ítems a comprar tienen costo conocido";
+
+  dom.kpiComprar.textContent = String(conCompra);
+  const totalEvaluados = state.currentPayload
+    ? state.currentPayload.resumen.total_pares_evaluados
+    : rows.length;
+  dom.kpiComprarSub.textContent = `de ${rows.length} visibles (${totalEvaluados} en alcance)`;
+
+  dom.kpiUrgentes.textContent = String(criticos + revision);
+  dom.kpiUrgentesSub.textContent = `${criticos} críticos · ${revision} requieren revisión`;
+
+  dom.kpiAlertas.textContent = String(conAlertas);
+  dom.kpiAlertasSub.textContent = `${costoDesconocido} ítem(s) con costo desconocido`;
+}
+
+function renderAlertsBadges(alertas) {
+  if (!alertas || alertas.length === 0) {
+    return '<span class="cell-sub">Sin alertas</span>';
+  }
+  const seen = new Set();
+  const chips = [];
+  for (const a of alertas) {
+    if (seen.has(a.codigo)) continue;
+    seen.add(a.codigo);
+    let cls = "alert-chip";
+    if (CRITICAL_ALERTS.has(a.codigo)) cls += " alert-chip-critical";
+    else if (INFO_ALERTS.has(a.codigo)) cls += " alert-chip-info";
+    const label = ALERTA_LABELS[a.codigo] || a.codigo;
+    chips.push(
+      `<span class="${cls}" title="${escapeHtml(a.mensaje)}">${escapeHtml(label)}</span>`
+    );
+  }
+  return `<div class="alert-list">${chips.join("")}</div>`;
+}
+
+function renderTable(rows) {
+  dom.tbodyRecomendaciones.innerHTML = "";
+  const totalScope = state.currentPayload ? state.currentPayload.recomendaciones.length : 0;
+  dom.tableMeta.textContent = `Mostrando ${rows.length} de ${totalScope} pares autorizados · Ordenado de mayor a menor urgencia`;
+
+  if (rows.length === 0) {
+    dom.tbodyRecomendaciones.innerHTML =
+      '<tr><td colspan="10" class="empty-cell">No hay recomendaciones que coincidan con los filtros seleccionados.</td></tr>';
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  rows.forEach((rec, index) => {
+    const tr = document.createElement("tr");
+
+    const prioLabel = PRIORIDAD_LABELS[rec.prioridad] || rec.prioridad;
+    const demText =
+      rec.demanda_estimada !== null
+        ? formatNumber(rec.demanda_estimada, 1)
+        : '<span class="cell-sub">N/A (Dist.)</span>';
+
+    let dispHtml;
+    if (rec.disponibilidad_real !== null) {
+      dispHtml = `<strong>${escapeHtml(rec.disponibilidad_real)}</strong>`;
+      if (rec.desglose.dias_cobertura_actual !== null) {
+        dispHtml += `<span class="cell-sub">${formatNumber(rec.desglose.dias_cobertura_actual, 1)} días</span>`;
+      }
+    } else if (rec.desglose.cantidad_fisica !== null) {
+      dispHtml = '<span class="val-unknown">Inconsistente</span>';
+    } else {
+      dispHtml = '<span class="val-unknown">Desconocido</span>';
+    }
+
+    const cantHtml =
+      rec.cantidad_recomendada !== null
+        ? `<span class="${rec.cantidad_recomendada > 0 ? "qty-strong" : ""}">${escapeHtml(rec.cantidad_recomendada)} ${escapeHtml(rec.unidad_etiqueta)}</span>`
+        : '<span class="val-unknown">Revisión</span>';
+
+    const invHtml =
+      rec.inversion_cop !== null
+        ? escapeHtml(formatCop(rec.inversion_cop))
+        : '<span class="val-unknown">Costo desc.</span>';
+
+    tr.innerHTML = `
+      <td><span class="prio-badge prio-${escapeHtml(rec.prioridad)}">${escapeHtml(prioLabel)}</span></td>
+      <td>
+        <span class="sede-badge" style="background-color:${escapeHtml(rec.sede_color_identidad)};color:${escapeHtml(rec.sede_color_texto)};">
+          ${escapeHtml(rec.sede_codigo)} · ${escapeHtml(rec.sede_nombre)}
+        </span>
+        <span class="cell-sub">Bod. ${escapeHtml(rec.bodega_id)} (${escapeHtml(rec.tipo_bodega)})</span>
+      </td>
+      <td>
+        <div class="prod-name">${escapeHtml(rec.producto_nombre)}</div>
+        <span class="cell-sub">#${escapeHtml(rec.producto_id)} · ${escapeHtml(rec.producto_codigo)} · ${escapeHtml(rec.marca)} · ${escapeHtml(rec.proveedor_nombre || "Sin proveedor")}</span>
+      </td>
+      <td class="num">${demText}</td>
+      <td class="num">${dispHtml}</td>
+      <td class="num">${escapeHtml(rec.transito_confiable)}</td>
+      <td class="num">${cantHtml}</td>
+      <td class="num">${invHtml}</td>
+      <td>${renderAlertsBadges(rec.alertas)}</td>
+      <td class="no-print">
+        <button type="button" class="btn-detail" data-row-index="${index}">Ver por qué</button>
+      </td>
+    `;
+    fragment.appendChild(tr);
+  });
+
+  dom.tbodyRecomendaciones.appendChild(fragment);
+}
+
+function renderExcludedProducts(excluidos) {
+  dom.excludedCount.textContent = String(excluidos.length);
+  dom.excludedList.innerHTML = "";
+  if (!excluidos || excluidos.length === 0) {
+    dom.excludedList.innerHTML = '<div class="excluded-item">No hay productos excluidos.</div>';
+    return;
+  }
+
+  for (const ex of excluidos) {
+    const div = document.createElement("div");
+    div.className = "excluded-item";
+    div.innerHTML = `
+      <strong>#${escapeHtml(ex.producto_id)} · ${escapeHtml(ex.codigo)} — ${escapeHtml(ex.nombre)}</strong>
+      <div class="cell-sub">activo=${ex.activo ? "1" : "0"} · controla_inventario=${ex.controla_inventario ? "1" : "0"} · Motivo: ${escapeHtml(ex.motivo)}</div>
+    `;
+    dom.excludedList.appendChild(div);
+  }
+}
+
+function openDetailModal(rec) {
+  const d = rec.desglose;
+  const prioLabel = PRIORIDAD_LABELS[rec.prioridad] || rec.prioridad;
+
+  dom.modalBadges.innerHTML = `
+    <span class="prio-badge prio-${escapeHtml(rec.prioridad)}">${escapeHtml(prioLabel)}</span>
+    <span class="sede-badge" style="background-color:${escapeHtml(rec.sede_color_identidad)};color:${escapeHtml(rec.sede_color_texto)};">
+      ${escapeHtml(rec.sede_codigo)} · ${escapeHtml(rec.sede_nombre)} (Bod. ${escapeHtml(rec.bodega_id)})
+    </span>
+  `;
+  dom.modalTitle.textContent = `#${rec.producto_id} · ${rec.producto_nombre}`;
+  dom.modalSubtitle.textContent = `${rec.producto_codigo} · ${rec.grupo_inventario} · ${rec.marca} · Proveedor: ${rec.proveedor_nombre || "N/D"}`;
+
+  const alertasHtml =
+    rec.alertas && rec.alertas.length > 0
+      ? `<div class="modal-alerts">${rec.alertas
+          .map(
+            (a) =>
+              `<div class="modal-alert-item"><strong>${escapeHtml(a.codigo)}:</strong> ${escapeHtml(a.mensaje)}</div>`
+          )
+          .join("")}</div>`
+      : '<p class="cell-sub">Sin alertas ni incertidumbres registradas para este par.</p>';
+
+  dom.modalBody.innerHTML = `
+    <div class="summary-box">
+      <strong>Resumen explicable:</strong> ${escapeHtml(rec.justificacion)}
+    </div>
+
+    <div class="step-grid">
+      <div class="step-card">
+        <h3>1. Demanda estimada (${escapeHtml(d.horizonte_dias)} días)</h3>
+        <dl class="kv-list">
+          <dt>Método aplicado</dt><dd>${escapeHtml(d.metodo_demanda)}</dd>
+          <dt>Ventana proyectada</dt><dd>${escapeHtml(d.fecha_inicio_horizonte)} a ${escapeHtml(d.fecha_fin_horizonte)}</dd>
+          <dt>Días OBSERVADA</dt><dd>${escapeHtml(d.dias_observados)}</dd>
+          <dt>Excluidos (SIN_COB / PREV / N/A)</dt><dd>${escapeHtml(d.dias_excluidos_sin_cobertura)} / ${escapeHtml(d.dias_excluidos_previo_alta)} / ${escapeHtml(d.dias_excluidos_no_aplica)}</dd>
+          <dt>Demanda diaria promedio</dt><dd>${d.demanda_diaria_promedio !== null ? formatNumber(d.demanda_diaria_promedio, 2) + " und/día" : "N/A"}</dd>
+          <dt>Demanda estimada horizonte</dt><dd>${d.demanda_estimada !== null ? formatNumber(d.demanda_estimada, 2) + " und." : "N/A"}</dd>
+        </dl>
+      </div>
+
+      <div class="step-card">
+        <h3>2. Inventario al corte (${escapeHtml(d.fecha_corte)})</h3>
+        <dl class="kv-list">
+          <dt>Saldo físico</dt><dd>${d.cantidad_fisica !== null ? escapeHtml(d.cantidad_fisica) + " und." : "Desconocido"}</dd>
+          <dt>Cantidad reservada</dt><dd>${d.cantidad_reservada !== null ? escapeHtml(d.cantidad_reservada) + " und." : "Desconocido"}</dd>
+          <dt>Disponibilidad real</dt><dd>${d.disponibilidad_real !== null ? escapeHtml(d.disponibilidad_real) + " und." : "No fiable / N/D"}</dd>
+          <dt>Tránsito confiable</dt><dd>${escapeHtml(d.transito_confiable)} und.</dd>
+          <dt>Disponibilidad + tránsito</dt><dd>${d.disponibilidad_con_transito !== null ? escapeHtml(d.disponibilidad_con_transito) + " und." : "N/D"}</dd>
+          <dt>Cobertura actual</dt><dd>${d.dias_cobertura_actual !== null ? formatNumber(d.dias_cobertura_actual, 2) + " días" : "N/A"}</dd>
+        </dl>
+      </div>
+
+      <div class="step-card">
+        <h3>3. Niveles y stock objetivo</h3>
+        <dl class="kv-list">
+          <dt>Existencia vital</dt><dd>${d.existencia_vital !== null ? escapeHtml(d.existencia_vital) : "No config."}</dd>
+          <dt>Existencia mínima</dt><dd>${d.existencia_minima !== null ? escapeHtml(d.existencia_minima) : "No config."}</dd>
+          <dt>Seguridad configurada</dt><dd>${d.existencia_seguridad_configurada !== null ? escapeHtml(d.existencia_seguridad_configurada) : "No config."}</dd>
+          <dt>Seguridad aplicada</dt><dd>${d.stock_seguridad_aplicado !== null ? escapeHtml(d.stock_seguridad_aplicado) + " und." : "N/A"}</dd>
+          <dt>Existencia máxima</dt><dd>${d.existencia_maxima !== null ? escapeHtml(d.existencia_maxima) : "No config."}</dd>
+          <dt>Días de reposición</dt><dd>${escapeHtml(d.dias_reposicion)} días</dd>
+          <dt>Stock objetivo</dt><dd>${d.stock_objetivo !== null ? formatNumber(d.stock_objetivo, 2) + " und." : "N/A"}</dd>
+        </dl>
+      </div>
+
+      <div class="step-card">
+        <h3>4. Ajuste comercial e inversión</h3>
+        <dl class="kv-list">
+          <dt>Necesidad bruta</dt><dd>${d.necesidad_bruta !== null ? formatNumber(d.necesidad_bruta, 2) + " und." : "N/A"}</dd>
+          <dt>Necesidad neta (ceil)</dt><dd>${d.necesidad_neta !== null ? escapeHtml(d.necesidad_neta) + " und." : "N/A"}</dd>
+          <dt>Compra mínima / Múltiplo</dt><dd>${escapeHtml(d.cantidad_minima_compra ?? "N/A")} / ${escapeHtml(d.multiplo_compra ?? "N/A")}</dd>
+          <dt>Cantidad recomendada</dt><dd>${d.cantidad_recomendada !== null ? escapeHtml(d.cantidad_recomendada) + " " + escapeHtml(rec.unidad_etiqueta) : "Requiere revisión"}</dd>
+          <dt>Stock proyectado post-compra</dt><dd>${d.stock_proyectado_post_compra !== null ? escapeHtml(d.stock_proyectado_post_compra) + " und." : "N/A"}</dd>
+          <dt>Costo unitario COP</dt><dd>${formatCop(d.costo_unitario_cop)}</dd>
+          <dt>Inversión estimada COP</dt><dd>${formatCop(d.inversion_cop)}</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div>
+      <h3 style="margin:0 0 8px;font-size:0.86rem;text-transform:uppercase;color:#475569;">5. Alertas e incertidumbres</h3>
+      ${alertasHtml}
+    </div>
+  `;
+
+  dom.detailModal.classList.remove("hidden");
+  dom.btnCerrarModal.focus();
+}
+
+function closeDetailModal() {
+  dom.detailModal.classList.add("hidden");
+}
+
+function applyFiltersAndRender() {
+  if (!state.currentPayload) return;
+
+  renderSedePills(state.currentPayload.sedes_consultadas);
+
+  const meta = state.currentPayload.metadatos;
+  dom.textoRangoHorizonte.textContent = `Proyección: ${meta.fecha_inicio_horizonte} a ${meta.fecha_fin_horizonte} (${meta.horizonte_dias} días)`;
+  dom.badgeCorte.innerHTML = `Corte: <strong>${escapeHtml(meta.fecha_corte)}</strong>`;
+
+  const rows = computeFilteredRows();
+  state.visibleRows = rows;
+  renderKpis(rows);
+  renderTable(rows);
+  renderExcludedProducts(state.currentPayload.productos_excluidos || []);
+}
+
+function buildLocalCsvContent(rows) {
+  const headers = [
+    "prioridad",
+    "sede_id",
+    "sede_codigo",
+    "sede_nombre",
+    "bodega_id",
+    "bodega_codigo",
+    "tipo_bodega",
+    "producto_id",
+    "producto_codigo",
+    "producto_nombre",
+    "demanda_estimada",
+    "disponibilidad_real",
+    "transito_confiable",
+    "cantidad_recomendada",
+    "costo_unitario_cop",
+    "inversion_cop",
+    "alertas",
+    "justificacion",
+  ];
+
+  const csvCell = (val) => {
+    const str = val === null || val === undefined ? "" : String(val);
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replaceAll('"', '""')}"`;
+    }
+    return str;
+  };
+
+  const lines = [headers.join(",")];
+  for (const r of rows) {
+    const alertasTxt = (r.alertas || []).map((a) => a.codigo).join("; ");
+    lines.push(
+      [
+        r.prioridad,
+        r.sede_id,
+        r.sede_codigo,
+        r.sede_nombre,
+        r.bodega_id,
+        r.bodega_codigo,
+        r.tipo_bodega,
+        r.producto_id,
+        r.producto_codigo,
+        r.producto_nombre,
+        r.demanda_estimada !== null ? r.demanda_estimada.toFixed(2) : "",
+        r.disponibilidad_real,
+        r.transito_confiable,
+        r.cantidad_recomendada,
+        r.costo_unitario_cop,
+        r.inversion_cop,
+        alertasTxt,
+        r.justificacion,
+      ]
+        .map(csvCell)
+        .join(",")
+    );
+  }
+  return "\ufeff" + lines.join("\n");
+}
+
+function triggerDownloadBlob(content, filename) {
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+async function handleExportCsv() {
+  if (state.authBlocked || !state.currentPayload) return;
+
+  const sedeSuffix = state.sedeId !== null ? `_s${state.sedeId}` : "";
+  const filename = `abastecimiento_sirumba_u${state.usuarioId}_h${state.horizonteDias}${sedeSuffix}.csv`;
+
+  // Si hay búsqueda de texto activa o estamos sin conexión, exportamos exactamente las filas visibles
+  if (state.offlineMode || state.busqueda.trim() !== "") {
+    triggerDownloadBlob(buildLocalCsvContent(state.visibleRows), filename);
+    return;
+  }
+
+  try {
+    const params = new URLSearchParams({
+      horizonte_dias: String(state.horizonteDias),
+    });
+    if (state.sedeId !== null) params.set("sede_id", String(state.sedeId));
+    if (state.prioridad) params.set("prioridad", state.prioridad);
+    if (state.soloConCompra) params.set("solo_con_compra", "true");
+    if (state.soloAlertas) params.set("solo_alertas", "true");
+
+    const resp = await fetch(`/api/recomendaciones/csv?${params.toString()}`, {
+      headers: { "X-Actor-Id": String(state.usuarioId) },
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const text = await resp.text();
+    triggerDownloadBlob(text, filename);
+  } catch (_err) {
+    // Respaldo transparente desde datos locales en memoria
+    triggerDownloadBlob(buildLocalCsvContent(state.visibleRows), filename);
+  }
+}
+
+async function loadRecommendations() {
+  syncHorizonButtons();
+  safeStorageSet(STORAGE_LAST_CTX_KEY, {
+    usuarioId: state.usuarioId,
+    horizonteDias: state.horizonteDias,
+  });
+
+  const url = `/api/recomendaciones?horizonte_dias=${encodeURIComponent(state.horizonteDias)}`;
+
+  try {
+    const resp = await fetch(url, {
+      headers: { "X-Actor-Id": String(state.usuarioId) },
+    });
+
+    if (resp.status === 401 || resp.status === 403) {
+      const errBody = await resp.json().catch(() => ({ detail: "Acceso denegado." }));
+      setConnectionStatus(false);
+      showErrorPanel(
+        `HTTP ${resp.status}`,
+        resp.status === 403 ? "Acceso denegado por autorización de sede/usuario" : "Actor no identificado",
+        errBody.detail || "El servidor rechazó la solicitud por falta de permisos."
+      );
+      return;
+    }
+
+    if (resp.status === 422) {
+      const errBody = await resp.json().catch(() => ({ detail: "Parámetros inválidos." }));
+      const msg =
+        typeof errBody.detail === "string"
+          ? errBody.detail
+          : "Verifique que el horizonte sea un entero entre 1 y 365 días.";
+      setConnectionStatus(false);
+      showErrorPanel("HTTP 422", "Parámetro inválido", msg);
+      return;
+    }
+
+    if (!resp.ok) {
+      throw new Error(`Error del servidor (${resp.status})`);
+    }
+
+    const payload = await resp.json();
+    const savedAt = new Date().toISOString();
+    safeStorageSet(cacheKey(state.usuarioId, state.horizonteDias), {
+      savedAt,
+      payload,
+    });
+
+    hideErrorPanel();
+    setConnectionStatus(false);
+    state.currentPayload = payload;
+    // Reiniciar filtro de sede si la sede seleccionada no pertenece al actor actual
+    if (
+      state.sedeId !== null &&
+      !payload.sedes_consultadas.some((s) => s.id === state.sedeId)
+    ) {
+      state.sedeId = null;
+    }
+    applyFiltersAndRender();
+  } catch (_networkErr) {
+    const cached = safeStorageGet(cacheKey(state.usuarioId, state.horizonteDias));
+    if (cached && cached.payload) {
+      hideErrorPanel();
+      setConnectionStatus(true, cached.savedAt);
+      state.currentPayload = cached.payload;
+      if (
+        state.sedeId !== null &&
+        !cached.payload.sedes_consultadas.some((s) => s.id === state.sedeId)
+      ) {
+        state.sedeId = null;
+      }
+      applyFiltersAndRender();
+    } else {
+      setConnectionStatus(true, null);
+      showErrorPanel(
+        "SIN CONEXIÓN",
+        "No se pudo conectar con el servidor y no hay respaldo local",
+        `No existe un corte guardado en localStorage para el usuario ${state.usuarioId} con horizonte de ${state.horizonteDias} días.`
+      );
+    }
+  }
+}
+
+async function bootstrap() {
+  dom.badgeCorte = document.getElementById("badge-corte");
+  dom.badgeSha = document.getElementById("badge-sha");
+  dom.badgeConexion = document.getElementById("badge-conexion");
+  dom.textoConexion = document.getElementById("texto-conexion");
+  dom.offlineBanner = document.getElementById("offline-banner");
+  dom.offlineBannerDetail = document.getElementById("offline-banner-detail");
+  dom.selectUsuario = document.getElementById("select-usuario");
+  dom.inputHorizonte = document.getElementById("input-horizonte");
+  dom.btnAplicarHorizonte = document.getElementById("btn-aplicar-horizonte");
+  dom.quickHorizonButtons = Array.from(document.querySelectorAll("[data-horizon]"));
+  dom.textoRangoHorizonte = document.getElementById("texto-rango-horizonte");
+  dom.sedePills = document.getElementById("sede-pills");
+  dom.selectPrioridad = document.getElementById("select-prioridad");
+  dom.inputBuscar = document.getElementById("input-buscar");
+  dom.toggleSoloCompra = document.getElementById("toggle-solo-compra");
+  dom.toggleSoloAlertas = document.getElementById("toggle-solo-alertas");
+  dom.btnExportarCsv = document.getElementById("btn-exportar-csv");
+  dom.btnImprimir = document.getElementById("btn-imprimir");
+  dom.errorPanel = document.getElementById("error-panel");
+  dom.errorCode = document.getElementById("error-code");
+  dom.errorTitle = document.getElementById("error-title");
+  dom.errorMessage = document.getElementById("error-message");
+  dom.kpiSection = document.getElementById("kpi-section");
+  dom.kpiInversion = document.getElementById("kpi-inversion");
+  dom.kpiInversionSub = document.getElementById("kpi-inversion-sub");
+  dom.kpiComprar = document.getElementById("kpi-comprar");
+  dom.kpiComprarSub = document.getElementById("kpi-comprar-sub");
+  dom.kpiUrgentes = document.getElementById("kpi-urgentes");
+  dom.kpiUrgentesSub = document.getElementById("kpi-urgentes-sub");
+  dom.kpiAlertas = document.getElementById("kpi-alertas");
+  dom.kpiAlertasSub = document.getElementById("kpi-alertas-sub");
+  dom.tableSection = document.getElementById("table-section");
+  dom.tableMeta = document.getElementById("table-meta");
+  dom.tbodyRecomendaciones = document.getElementById("tbody-recomendaciones");
+  dom.excludedSection = document.getElementById("excluded-section");
+  dom.excludedCount = document.getElementById("excluded-count");
+  dom.excludedList = document.getElementById("excluded-list");
+  dom.detailModal = document.getElementById("detail-modal");
+  dom.modalBadges = document.getElementById("modal-badges");
+  dom.modalTitle = document.getElementById("modal-title");
+  dom.modalSubtitle = document.getElementById("modal-subtitle");
+  dom.modalBody = document.getElementById("modal-body");
+  dom.btnCerrarModal = document.getElementById("btn-cerrar-modal");
+  dom.btnCerrarModalFooter = document.getElementById("btn-cerrar-modal-footer");
+
+  // Restaurar último contexto consultado si existe
+  const lastCtx = safeStorageGet(STORAGE_LAST_CTX_KEY);
+  if (lastCtx && Number.isInteger(lastCtx.usuarioId)) {
+    state.usuarioId = lastCtx.usuarioId;
+  }
+  if (lastCtx && Number.isInteger(lastCtx.horizonteDias) && lastCtx.horizonteDias >= 1) {
+    state.horizonteDias = lastCtx.horizonteDias;
+  }
+
+  // Cargar /health y /api/usuarios con respaldo offline
+  try {
+    const [healthResp, usersResp] = await Promise.all([
+      fetch("/health"),
+      fetch("/api/usuarios"),
+    ]);
+    if (healthResp.ok) {
+      const healthData = await healthResp.json();
+      safeStorageSet(STORAGE_HEALTH_KEY, healthData);
+      updateHeaderMeta(healthData);
+    }
+    if (usersResp.ok) {
+      const usersData = await usersResp.json();
+      state.usuarios = usersData.usuarios || [];
+      safeStorageSet(STORAGE_USERS_KEY, state.usuarios);
+    }
+  } catch (_err) {
+    updateHeaderMeta(safeStorageGet(STORAGE_HEALTH_KEY));
+    state.usuarios = safeStorageGet(STORAGE_USERS_KEY) || [
+      { id: 9001, nombre: "Compras central DEMO", permiso_consulta: true, sedes_autorizadas: [] },
+      { id: 9002, nombre: "Encargado Rodadero DEMO", permiso_consulta: true, sedes_autorizadas: [] },
+      { id: 9003, nombre: "Encargado Libano Garagoa DEMO", permiso_consulta: true, sedes_autorizadas: [] },
+      { id: 9004, nombre: "Sin permiso DEMO", permiso_consulta: false, sedes_autorizadas: [] },
+    ];
+  }
+
+  renderUsersSelect();
+
+  // Eventos de UI
+  dom.selectUsuario.addEventListener("change", () => {
+    state.usuarioId = Number(dom.selectUsuario.value);
+    state.sedeId = null;
+    loadRecommendations();
+  });
+
+  for (const btn of dom.quickHorizonButtons) {
+    btn.addEventListener("click", () => {
+      state.horizonteDias = Number(btn.dataset.horizon);
+      loadRecommendations();
+    });
+  }
+
+  dom.btnAplicarHorizonte.addEventListener("click", () => {
+    const val = Number(dom.inputHorizonte.value);
+    if (!Number.isInteger(val) || val < 1 || val > 365) {
+      showErrorPanel(
+        "VALIDACIÓN",
+        "Horizonte fuera de rango",
+        "Ingrese un horizonte entero entre 1 y 365 días."
+      );
+      return;
+    }
+    state.horizonteDias = val;
+    loadRecommendations();
+  });
+
+  dom.inputHorizonte.addEventListener("keydown", (evt) => {
+    if (evt.key === "Enter") {
+      dom.btnAplicarHorizonte.click();
+    }
+  });
+
+  dom.selectPrioridad.addEventListener("change", () => {
+    state.prioridad = dom.selectPrioridad.value;
+    applyFiltersAndRender();
+  });
+
+  dom.inputBuscar.addEventListener("input", () => {
+    state.busqueda = dom.inputBuscar.value;
+    applyFiltersAndRender();
+  });
+
+  dom.toggleSoloCompra.addEventListener("change", () => {
+    state.soloConCompra = dom.toggleSoloCompra.checked;
+    applyFiltersAndRender();
+  });
+
+  dom.toggleSoloAlertas.addEventListener("change", () => {
+    state.soloAlertas = dom.toggleSoloAlertas.checked;
+    applyFiltersAndRender();
+  });
+
+  dom.btnExportarCsv.addEventListener("click", handleExportCsv);
+  dom.btnImprimir.addEventListener("click", () => window.print());
+
+  dom.tbodyRecomendaciones.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("button[data-row-index]");
+    if (!btn) return;
+    const idx = Number(btn.dataset.rowIndex);
+    const rec = state.visibleRows[idx];
+    if (rec) openDetailModal(rec);
+  });
+
+  dom.btnCerrarModal.addEventListener("click", closeDetailModal);
+  dom.btnCerrarModalFooter.addEventListener("click", closeDetailModal);
+  dom.detailModal.addEventListener("click", (evt) => {
+    if (evt.target === dom.detailModal) closeDetailModal();
+  });
+  document.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape" && !dom.detailModal.classList.contains("hidden")) {
+      closeDetailModal();
+    }
+  });
+
+  window.addEventListener("offline", () => {
+    const cached = safeStorageGet(cacheKey(state.usuarioId, state.horizonteDias));
+    setConnectionStatus(true, cached ? cached.savedAt : state.lastSavedAt);
+  });
+
+  window.addEventListener("online", () => {
+    loadRecommendations();
+  });
+
+  await loadRecommendations();
+}
+
+document.addEventListener("DOMContentLoaded", bootstrap);
