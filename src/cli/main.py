@@ -366,6 +366,16 @@ def _truncate(texto: str, max_len: int) -> str:
     return texto[: max_len - 1] + "…"
 
 
+_PRIORIDAD_ETIQUETA_CLI: dict[str, str] = {
+    PrioridadAbastecimiento.REQUIERE_REVISION.value: "Revisión",
+    PrioridadAbastecimiento.CRITICA.value: "Crítica",
+    PrioridadAbastecimiento.ALTA.value: "Alta",
+    PrioridadAbastecimiento.MEDIA.value: "Media",
+    PrioridadAbastecimiento.BAJA.value: "Baja",
+    PrioridadAbastecimiento.SIN_COMPRA.value: "Sin compra",
+}
+
+
 def render_table(
     resumen: ResumenAbastecimiento,
     filtradas: Sequence[RecomendacionAbastecimiento],
@@ -375,22 +385,26 @@ def render_table(
     kpis = _build_filtered_summary(resumen, filtradas)
     sedes_txt = ", ".join(f"{s.codigo} ({s.nombre})" for s in resumen.sedes_consultadas)
 
+    resumen_prio = " | ".join(
+        f"{_PRIORIDAD_ETIQUETA_CLI.get(k, k)}: {v}"
+        for k, v in kpis["conteo_por_prioridad"].items()
+    )
+
     lines: list[str] = [
         "=" * 116,
-        "SIRUMBA — MOTOR DE RECOMENDACIÓN DE ABASTECIMIENTO (SOLO LECTURA)",
+        "SIRUMBA — PLAN DE ABASTECIMIENTO (SOLO LECTURA)",
         "=" * 116,
-        f"Actor            : {resumen.usuario_id} — {resumen.usuario_nombre}",
+        f"Perfil           : {resumen.usuario_id} — {resumen.usuario_nombre}",
         f"Sedes autorizadas: {sedes_txt}",
-        f"Fecha de corte   : {resumen.fecha_corte.isoformat()} | Horizonte: {resumen.horizonte_dias} días "
+        f"Corte y período  : {resumen.fecha_corte.isoformat()} | {resumen.horizonte_dias} días "
         f"({resumen.fecha_inicio_horizonte.isoformat()} a {resumen.fecha_fin_horizonte.isoformat()})",
         f"Integridad datos : SHA-256 verificado ({sha256_prefix}...)",
         "-" * 116,
         f"Resumen          : {kpis['total_mostrados']} mostrados (de {kpis['total_pares_autorizados']} evaluados) | "
-        f"A comprar: {kpis['total_con_compra']} | Alertas: {kpis['items_con_alertas']} | "
+        f"A comprar: {kpis['total_con_compra']} | Con alertas: {kpis['items_con_alertas']} | "
         f"Inversión conocida: ${kpis['inversion_total_conocida_cop']:,} COP "
-        f"(costo desconocido en {kpis['items_con_costo_desconocido']} ítem(s))",
-        "Prioridades      : "
-        + " | ".join(f"{k}: {v}" for k, v in kpis["conteo_por_prioridad"].items()),
+        f"({kpis['items_con_costo_desconocido']} sin costo unitario)",
+        f"Prioridades      : {resumen_prio}",
         "=" * 116,
     ]
 
@@ -398,7 +412,7 @@ def render_table(
         lines.append("  (Sin registros para los filtros seleccionados.)")
     else:
         header = (
-            f"{'Prioridad':<17} {'Sede':<4} {'Bod':>3} {'ID':>3} "
+            f"{'Prioridad':<11} {'Sede':<4} {'Bod':>3} {'ID':>3} "
             f"{'Producto':<34} {'Dem.':>7} {'Disp.':>6} {'Trán.':>5} "
             f"{'Comp.':>6} {'Inversión COP':>14}  {'Alertas'}"
         )
@@ -409,20 +423,22 @@ def render_table(
             dem_str = (
                 f"{rec.demanda_estimada:.1f}"
                 if rec.demanda_estimada is not None
-                else "N/A"
+                else "Niveles"
             )
             disp_str = (
                 str(rec.disponibilidad_real)
                 if rec.disponibilidad_real is not None
-                else "N/D"
+                else "Rev."
             )
             comp_str = (
                 str(rec.cantidad_recomendada)
                 if rec.cantidad_recomendada is not None
-                else "REV."
+                else "Rev."
             )
-            if rec.inversion_cop is None:
-                inv_str = "DESCONOCIDO"
+            if rec.cantidad_recomendada is None:
+                inv_str = "-"
+            elif rec.inversion_cop is None:
+                inv_str = "Sin costo"
             else:
                 inv_str = f"${rec.inversion_cop:,}"
 
@@ -431,15 +447,18 @@ def render_table(
                 if rec.alertas
                 else "-"
             )
+            prio_label = _PRIORIDAD_ETIQUETA_CLI.get(
+                rec.prioridad.value, rec.prioridad.value
+            )
             lines.append(
-                f"{rec.prioridad.value:<17} {rec.sede_codigo:<4} {rec.bodega_id:>3} "
+                f"{prio_label:<11} {rec.sede_codigo:<4} {rec.bodega_id:>3} "
                 f"{rec.producto_id:>3} {_truncate(rec.producto_nombre, 34):<34} "
                 f"{dem_str:>7} {disp_str:>6} {rec.transito_confiable:>5} "
                 f"{comp_str:>6} {inv_str:>14}  {alertas_str}"
             )
 
     lines.append("-" * 116)
-    lines.append(f"Productos excluidos del catálogo ({len(resumen.productos_excluidos)}):")
+    lines.append(f"Productos fuera del cálculo ({len(resumen.productos_excluidos)}):")
     for ex in resumen.productos_excluidos:
         lines.append(f"  - [{ex.producto_id}] {ex.codigo} — {ex.nombre}: {ex.motivo}")
     lines.append("=" * 116)

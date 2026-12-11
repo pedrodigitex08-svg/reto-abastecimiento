@@ -15,6 +15,13 @@ const PRIORIDAD_LABELS = {
   SIN_COMPRA: "Sin compra",
 };
 
+const METODO_DEMANDA_LABELS = {
+  ESTACIONAL_DIA_SEMANA: "Estacionalidad por día de la semana",
+  PROMEDIO_SIMPLE_CORTO: "Promedio diario simple (pocas ventas)",
+  BODEGA_DISTRIBUCION_SIN_VENTAS: "Reposición por niveles (bodega central)",
+  SIN_HISTORIAL: "Sin ventas registradas",
+};
+
 const ALERTA_LABELS = {
   STOCK_DESCONOCIDO: "Sin registro de inventario",
   ENTREGA_VENCIDA: "Entrega atrasada (fecha pasada)",
@@ -74,14 +81,14 @@ function escapeHtml(value) {
 
 function formatCop(value) {
   if (value === null || value === undefined) {
-    return "Desconocido";
+    return "Sin costo";
   }
   return "$" + Number(value).toLocaleString("es-CO");
 }
 
 function formatNumber(value, decimals = 2) {
   if (value === null || value === undefined) {
-    return "N/D";
+    return "—";
   }
   return Number(value).toLocaleString("es-CO", {
     minimumFractionDigits: decimals,
@@ -115,7 +122,7 @@ function safeStorageSet(key, value) {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch (_err) {
-    // Ignora cuota llena o modo privado sin romper la interfaz
+    // Ignora cuota llena o modo privado sin interrumpir la consulta
   }
 }
 
@@ -129,8 +136,8 @@ function setConnectionStatus(isOffline, savedAt = null) {
     dom.textoConexion.textContent = "Modo sin conexión";
     dom.offlineBanner.classList.remove("hidden");
     dom.offlineBannerDetail.textContent = savedAt
-      ? `Respaldo local guardado el ${formatTimestamp(savedAt)}. Filtros, detalle, CSV e impresión siguen operativos.`
-      : "Sin conexión al servidor y sin respaldo previo para esta combinación.";
+      ? `Guardado el ${formatTimestamp(savedAt)}. Puedes seguir filtrando, consultando el detalle, exportando CSV e imprimiendo.`
+      : "No hay conexión con el servidor ni copia local para esta selección.";
   } else {
     dom.badgeConexion.classList.remove("pill-offline");
     dom.badgeConexion.classList.add("pill-online");
@@ -182,7 +189,7 @@ function renderUsersSelect() {
     opt.value = String(user.id);
     const sedesLabel = user.permiso_consulta
       ? user.sedes_autorizadas.map((s) => s.codigo).join(", ")
-      : "SIN PERMISO";
+      : "Sin permiso";
     opt.textContent = `${user.id} — ${user.nombre} (${sedesLabel})`;
     if (user.id === state.usuarioId) {
       opt.selected = true;
@@ -292,8 +299,8 @@ function renderKpis(rows) {
   dom.kpiInversion.textContent = formatCop(inversionConocida);
   dom.kpiInversionSub.textContent =
     costoDesconocido > 0
-      ? `Conocida (+ ${costoDesconocido} ítem(s) con costo desconocido)`
-      : "100 % de los ítems a comprar tienen costo conocido";
+      ? `Con costos registrados · + ${costoDesconocido} sin costo unitario`
+      : "Todos los ítems a comprar tienen costo";
 
   dom.kpiComprar.textContent = String(conCompra);
   const totalEvaluados = state.currentPayload
@@ -302,15 +309,15 @@ function renderKpis(rows) {
   dom.kpiComprarSub.textContent = `de ${rows.length} visibles (${totalEvaluados} en alcance)`;
 
   dom.kpiUrgentes.textContent = String(criticos + revision);
-  dom.kpiUrgentesSub.textContent = `${criticos} críticos · ${revision} requieren revisión`;
+  dom.kpiUrgentesSub.textContent = `${criticos} críticos · ${revision} en revisión`;
 
   dom.kpiAlertas.textContent = String(conAlertas);
-  dom.kpiAlertasSub.textContent = `${costoDesconocido} ítem(s) con costo desconocido`;
+  dom.kpiAlertasSub.textContent = `${costoDesconocido} sin costo unitario registrado`;
 }
 
 function renderAlertsBadges(alertas) {
   if (!alertas || alertas.length === 0) {
-    return '<span class="cell-sub">Sin alertas</span>';
+    return '<span class="val-muted">—</span>';
   }
   const seen = new Set();
   const chips = [];
@@ -331,11 +338,11 @@ function renderAlertsBadges(alertas) {
 function renderTable(rows) {
   dom.tbodyRecomendaciones.innerHTML = "";
   const totalScope = state.currentPayload ? state.currentPayload.recomendaciones.length : 0;
-  dom.tableMeta.textContent = `Mostrando ${rows.length} de ${totalScope} pares autorizados · Ordenado de mayor a menor urgencia`;
+  dom.tableMeta.textContent = `${rows.length} de ${totalScope} registros autorizados · Ordenados por urgencia`;
 
   if (rows.length === 0) {
     dom.tbodyRecomendaciones.innerHTML =
-      '<tr><td colspan="10" class="empty-cell">No hay recomendaciones que coincidan con los filtros seleccionados.</td></tr>';
+      '<tr><td colspan="10" class="empty-cell">No hay registros para los filtros activos.</td></tr>';
     return;
   }
 
@@ -347,29 +354,35 @@ function renderTable(rows) {
     const demText =
       rec.demanda_estimada !== null
         ? formatNumber(rec.demanda_estimada, 1)
-        : '<span class="cell-sub">N/A (Dist.)</span>';
+        : '<span class="val-muted">Por niveles</span>';
 
     let dispHtml;
     if (rec.disponibilidad_real !== null) {
       dispHtml = `<strong>${escapeHtml(rec.disponibilidad_real)}</strong>`;
       if (rec.desglose.dias_cobertura_actual !== null) {
-        dispHtml += `<span class="cell-sub">${formatNumber(rec.desglose.dias_cobertura_actual, 1)} días</span>`;
+        dispHtml += `<span class="cell-sub">${formatNumber(rec.desglose.dias_cobertura_actual, 1)} d</span>`;
       }
     } else if (rec.desglose.cantidad_fisica !== null) {
-      dispHtml = '<span class="val-unknown">Inconsistente</span>';
+      dispHtml = '<span class="val-unknown">Revisar saldo</span>';
     } else {
-      dispHtml = '<span class="val-unknown">Desconocido</span>';
+      dispHtml = '<span class="val-unknown">Sin registro</span>';
     }
 
     const cantHtml =
       rec.cantidad_recomendada !== null
-        ? `<span class="${rec.cantidad_recomendada > 0 ? "qty-strong" : ""}">${escapeHtml(rec.cantidad_recomendada)} ${escapeHtml(rec.unidad_etiqueta)}</span>`
+        ? `<span class="${rec.cantidad_recomendada > 0 ? "qty-strong" : "val-muted"}">${escapeHtml(rec.cantidad_recomendada)} ${escapeHtml(rec.unidad_etiqueta)}</span>`
         : '<span class="val-unknown">Revisión</span>';
 
-    const invHtml =
-      rec.inversion_cop !== null
-        ? escapeHtml(formatCop(rec.inversion_cop))
-        : '<span class="val-unknown">Costo desc.</span>';
+    let invHtml;
+    if (rec.cantidad_recomendada === null) {
+      invHtml = '<span class="val-muted">—</span>';
+    } else if (rec.inversion_cop !== null) {
+      invHtml = `<span class="${rec.inversion_cop > 0 ? "" : "val-muted"}">${escapeHtml(formatCop(rec.inversion_cop))}</span>`;
+    } else {
+      invHtml = '<span class="val-unknown">Sin costo</span>';
+    }
+
+    const tipoBodLabel = rec.tipo_bodega === "distribucion" ? "Central" : "Tienda";
 
     tr.innerHTML = `
       <td><span class="prio-badge prio-${escapeHtml(rec.prioridad)}">${escapeHtml(prioLabel)}</span></td>
@@ -377,7 +390,7 @@ function renderTable(rows) {
         <span class="sede-badge" style="background-color:${escapeHtml(rec.sede_color_identidad)};color:${escapeHtml(rec.sede_color_texto)};">
           ${escapeHtml(rec.sede_codigo)} · ${escapeHtml(rec.sede_nombre)}
         </span>
-        <span class="cell-sub">Bod. ${escapeHtml(rec.bodega_id)} (${escapeHtml(rec.tipo_bodega)})</span>
+        <span class="cell-sub">Bod. ${escapeHtml(rec.bodega_id)} · ${tipoBodLabel}</span>
       </td>
       <td>
         <div class="prod-name">${escapeHtml(rec.producto_nombre)}</div>
@@ -385,7 +398,7 @@ function renderTable(rows) {
       </td>
       <td class="num">${demText}</td>
       <td class="num">${dispHtml}</td>
-      <td class="num">${escapeHtml(rec.transito_confiable)}</td>
+      <td class="num">${rec.transito_confiable > 0 ? escapeHtml(rec.transito_confiable) : '<span class="val-muted">0</span>'}</td>
       <td class="num">${cantHtml}</td>
       <td class="num">${invHtml}</td>
       <td>${renderAlertsBadges(rec.alertas)}</td>
@@ -403,16 +416,19 @@ function renderExcludedProducts(excluidos) {
   dom.excludedCount.textContent = String(excluidos.length);
   dom.excludedList.innerHTML = "";
   if (!excluidos || excluidos.length === 0) {
-    dom.excludedList.innerHTML = '<div class="excluded-item">No hay productos excluidos.</div>';
+    dom.excludedList.innerHTML = '<div class="excluded-item">No hay productos fuera del cálculo.</div>';
     return;
   }
 
   for (const ex of excluidos) {
     const div = document.createElement("div");
     div.className = "excluded-item";
+    const estadoTxt = !ex.activo
+      ? "Inactivo"
+      : "Sin control de inventario";
     div.innerHTML = `
       <strong>#${escapeHtml(ex.producto_id)} · ${escapeHtml(ex.codigo)} — ${escapeHtml(ex.nombre)}</strong>
-      <div class="cell-sub">activo=${ex.activo ? "1" : "0"} · controla_inventario=${ex.controla_inventario ? "1" : "0"} · Motivo: ${escapeHtml(ex.motivo)}</div>
+      <div class="cell-sub">${estadoTxt} · ${escapeHtml(ex.motivo)}</div>
     `;
     dom.excludedList.appendChild(div);
   }
@@ -421,6 +437,7 @@ function renderExcludedProducts(excluidos) {
 function openDetailModal(rec) {
   const d = rec.desglose;
   const prioLabel = PRIORIDAD_LABELS[rec.prioridad] || rec.prioridad;
+  const metodoLabel = METODO_DEMANDA_LABELS[d.metodo_demanda] || d.metodo_demanda;
 
   dom.modalBadges.innerHTML = `
     <span class="prio-badge prio-${escapeHtml(rec.prioridad)}">${escapeHtml(prioLabel)}</span>
@@ -429,7 +446,7 @@ function openDetailModal(rec) {
     </span>
   `;
   dom.modalTitle.textContent = `#${rec.producto_id} · ${rec.producto_nombre}`;
-  dom.modalSubtitle.textContent = `${rec.producto_codigo} · ${rec.grupo_inventario} · ${rec.marca} · Proveedor: ${rec.proveedor_nombre || "N/D"}`;
+  dom.modalSubtitle.textContent = `${rec.producto_codigo} · ${rec.grupo_inventario} · ${rec.marca} · Proveedor: ${rec.proveedor_nombre || "Sin proveedor"}`;
 
   const alertasHtml =
     rec.alertas && rec.alertas.length > 0
@@ -439,67 +456,67 @@ function openDetailModal(rec) {
               `<div class="modal-alert-item"><strong>${escapeHtml(ALERTA_LABELS[a.codigo] || a.codigo)}:</strong> ${escapeHtml(a.mensaje)}</div>`
           )
           .join("")}</div>`
-      : '<p class="cell-sub">Sin alertas ni incertidumbres registradas para este par.</p>';
+      : '<p class="cell-sub">Sin alertas registradas para este producto y bodega.</p>';
 
   dom.modalBody.innerHTML = `
     <div class="summary-box">
-      <strong>Resumen explicable:</strong> ${escapeHtml(rec.justificacion)}
+      <strong>Resumen:</strong> ${escapeHtml(rec.justificacion)}
     </div>
 
-    <div class="step-grid">
-      <div class="step-card">
+    <div class="detail-grid">
+      <div class="detail-section">
         <h3>1. Demanda estimada (${escapeHtml(d.horizonte_dias)} días)</h3>
         <dl class="kv-list">
-          <dt>Método aplicado</dt><dd>${escapeHtml(d.metodo_demanda)}</dd>
-          <dt>Ventana proyectada</dt><dd>${escapeHtml(d.fecha_inicio_horizonte)} a ${escapeHtml(d.fecha_fin_horizonte)}</dd>
-          <dt>Días OBSERVADA</dt><dd>${escapeHtml(d.dias_observados)}</dd>
-          <dt>Excluidos (SIN_COB / PREV / N/A)</dt><dd>${escapeHtml(d.dias_excluidos_sin_cobertura)} / ${escapeHtml(d.dias_excluidos_previo_alta)} / ${escapeHtml(d.dias_excluidos_no_aplica)}</dd>
-          <dt>Demanda diaria promedio</dt><dd>${d.demanda_diaria_promedio !== null ? formatNumber(d.demanda_diaria_promedio, 2) + " und/día" : "N/A"}</dd>
-          <dt>Demanda estimada horizonte</dt><dd>${d.demanda_estimada !== null ? formatNumber(d.demanda_estimada, 2) + " und." : "N/A"}</dd>
+          <dt>Criterio de cálculo</dt><dd>${escapeHtml(metodoLabel)}</dd>
+          <dt>Período cubierto</dt><dd>${escapeHtml(d.fecha_inicio_horizonte)} a ${escapeHtml(d.fecha_fin_horizonte)}</dd>
+          <dt>Días con venta observada</dt><dd>${escapeHtml(d.dias_observados)}</dd>
+          <dt>Días excluidos (sin cob. / previo alta / N/A)</dt><dd>${escapeHtml(d.dias_excluidos_sin_cobertura)} / ${escapeHtml(d.dias_excluidos_previo_alta)} / ${escapeHtml(d.dias_excluidos_no_aplica)}</dd>
+          <dt>Promedio diario</dt><dd>${d.demanda_diaria_promedio !== null ? formatNumber(d.demanda_diaria_promedio, 2) + " und/día" : "No aplica"}</dd>
+          <dt>Demanda proyectada</dt><dd>${d.demanda_estimada !== null ? formatNumber(d.demanda_estimada, 2) + " und." : "No aplica"}</dd>
         </dl>
       </div>
 
-      <div class="step-card">
+      <div class="detail-section">
         <h3>2. Inventario al corte (${escapeHtml(d.fecha_corte)})</h3>
         <dl class="kv-list">
-          <dt>Saldo físico</dt><dd>${d.cantidad_fisica !== null ? escapeHtml(d.cantidad_fisica) + " und." : "Desconocido"}</dd>
-          <dt>Cantidad reservada</dt><dd>${d.cantidad_reservada !== null ? escapeHtml(d.cantidad_reservada) + " und." : "Desconocido"}</dd>
-          <dt>Disponibilidad real</dt><dd>${d.disponibilidad_real !== null ? escapeHtml(d.disponibilidad_real) + " und." : "No fiable / N/D"}</dd>
+          <dt>Stock físico</dt><dd>${d.cantidad_fisica !== null ? escapeHtml(d.cantidad_fisica) + " und." : "Sin registro"}</dd>
+          <dt>Stock reservado</dt><dd>${d.cantidad_reservada !== null ? escapeHtml(d.cantidad_reservada) + " und." : "Sin registro"}</dd>
+          <dt>Disponible real</dt><dd>${d.disponibilidad_real !== null ? escapeHtml(d.disponibilidad_real) + " und." : "Requiere revisión"}</dd>
           <dt>Tránsito confiable</dt><dd>${escapeHtml(d.transito_confiable)} und.</dd>
-          <dt>Disponibilidad + tránsito</dt><dd>${d.disponibilidad_con_transito !== null ? escapeHtml(d.disponibilidad_con_transito) + " und." : "N/D"}</dd>
-          <dt>Cobertura actual</dt><dd>${d.dias_cobertura_actual !== null ? formatNumber(d.dias_cobertura_actual, 2) + " días" : "N/A"}</dd>
+          <dt>Disponible + tránsito</dt><dd>${d.disponibilidad_con_transito !== null ? escapeHtml(d.disponibilidad_con_transito) + " und." : "—"}</dd>
+          <dt>Cobertura actual</dt><dd>${d.dias_cobertura_actual !== null ? formatNumber(d.dias_cobertura_actual, 1) + " días" : "No aplica"}</dd>
         </dl>
       </div>
 
-      <div class="step-card">
-        <h3>3. Niveles y stock objetivo</h3>
+      <div class="detail-section">
+        <h3>3. Niveles y objetivo de inventario</h3>
         <dl class="kv-list">
-          <dt>Existencia vital</dt><dd>${d.existencia_vital !== null ? escapeHtml(d.existencia_vital) : "No config."}</dd>
-          <dt>Existencia mínima</dt><dd>${d.existencia_minima !== null ? escapeHtml(d.existencia_minima) : "No config."}</dd>
-          <dt>Seguridad configurada</dt><dd>${d.existencia_seguridad_configurada !== null ? escapeHtml(d.existencia_seguridad_configurada) : "No config."}</dd>
-          <dt>Seguridad aplicada</dt><dd>${d.stock_seguridad_aplicado !== null ? escapeHtml(d.stock_seguridad_aplicado) + " und." : "N/A"}</dd>
-          <dt>Existencia máxima</dt><dd>${d.existencia_maxima !== null ? escapeHtml(d.existencia_maxima) : "No config."}</dd>
-          <dt>Días de reposición</dt><dd>${escapeHtml(d.dias_reposicion)} días</dd>
-          <dt>Stock objetivo</dt><dd>${d.stock_objetivo !== null ? formatNumber(d.stock_objetivo, 2) + " und." : "N/A"}</dd>
+          <dt>Nivel vital</dt><dd>${d.existencia_vital !== null ? escapeHtml(d.existencia_vital) : "Sin definir"}</dd>
+          <dt>Nivel mínimo</dt><dd>${d.existencia_minima !== null ? escapeHtml(d.existencia_minima) : "Sin definir"}</dd>
+          <dt>Seguridad configurada</dt><dd>${d.existencia_seguridad_configurada !== null ? escapeHtml(d.existencia_seguridad_configurada) : "Sin definir"}</dd>
+          <dt>Seguridad aplicada</dt><dd>${d.stock_seguridad_aplicado !== null ? escapeHtml(d.stock_seguridad_aplicado) + " und." : "—"}</dd>
+          <dt>Nivel máximo</dt><dd>${d.existencia_maxima !== null ? escapeHtml(d.existencia_maxima) : "Sin definir"}</dd>
+          <dt>Plazo de reposición</dt><dd>${escapeHtml(d.dias_reposicion)} días</dd>
+          <dt>Stock objetivo</dt><dd>${d.stock_objetivo !== null ? formatNumber(d.stock_objetivo, 2) + " und." : "—"}</dd>
         </dl>
       </div>
 
-      <div class="step-card">
+      <div class="detail-section">
         <h3>4. Ajuste comercial e inversión</h3>
         <dl class="kv-list">
-          <dt>Necesidad bruta</dt><dd>${d.necesidad_bruta !== null ? formatNumber(d.necesidad_bruta, 2) + " und." : "N/A"}</dd>
-          <dt>Necesidad neta (ceil)</dt><dd>${d.necesidad_neta !== null ? escapeHtml(d.necesidad_neta) + " und." : "N/A"}</dd>
-          <dt>Compra mínima / Múltiplo</dt><dd>${escapeHtml(d.cantidad_minima_compra ?? "N/A")} / ${escapeHtml(d.multiplo_compra ?? "N/A")}</dd>
-          <dt>Cantidad recomendada</dt><dd>${d.cantidad_recomendada !== null ? escapeHtml(d.cantidad_recomendada) + " " + escapeHtml(rec.unidad_etiqueta) : "Requiere revisión"}</dd>
-          <dt>Stock proyectado post-compra</dt><dd>${d.stock_proyectado_post_compra !== null ? escapeHtml(d.stock_proyectado_post_compra) + " und." : "N/A"}</dd>
-          <dt>Costo unitario COP</dt><dd>${formatCop(d.costo_unitario_cop)}</dd>
-          <dt>Inversión estimada COP</dt><dd>${formatCop(d.inversion_cop)}</dd>
+          <dt>Faltante bruto</dt><dd>${d.necesidad_bruta !== null ? formatNumber(d.necesidad_bruta, 2) + " und." : "—"}</dd>
+          <dt>Faltante neto redondeado</dt><dd>${d.necesidad_neta !== null ? escapeHtml(d.necesidad_neta) + " und." : "—"}</dd>
+          <dt>Compra mínima / Lote</dt><dd>${escapeHtml(d.cantidad_minima_compra ?? "—")} / ${escapeHtml(d.multiplo_compra ?? "—")}</dd>
+          <dt>Cantidad a comprar</dt><dd>${d.cantidad_recomendada !== null ? escapeHtml(d.cantidad_recomendada) + " " + escapeHtml(rec.unidad_etiqueta) : "Requiere revisión"}</dd>
+          <dt>Stock estimado post-compra</dt><dd>${d.stock_proyectado_post_compra !== null ? escapeHtml(d.stock_proyectado_post_compra) + " und." : "—"}</dd>
+          <dt>Costo unitario (COP)</dt><dd>${formatCop(d.costo_unitario_cop)}</dd>
+          <dt>Inversión estimada (COP)</dt><dd>${formatCop(d.inversion_cop)}</dd>
         </dl>
       </div>
     </div>
 
-    <div>
-      <h3 style="margin:0 0 8px;font-size:0.86rem;text-transform:uppercase;color:#475569;">5. Alertas e incertidumbres</h3>
+    <div class="detail-section">
+      <h3>5. Alertas e incertidumbres</h3>
       ${alertasHtml}
     </div>
   `;
@@ -518,7 +535,7 @@ function applyFiltersAndRender() {
   renderSedePills(state.currentPayload.sedes_consultadas);
 
   const meta = state.currentPayload.metadatos;
-  dom.textoRangoHorizonte.textContent = `Proyección: ${meta.fecha_inicio_horizonte} a ${meta.fecha_fin_horizonte} (${meta.horizonte_dias} días)`;
+  dom.textoRangoHorizonte.textContent = `Ventana: ${meta.fecha_inicio_horizonte} a ${meta.fecha_fin_horizonte} (${meta.horizonte_dias} días)`;
   dom.badgeCorte.innerHTML = `Corte: <strong>${escapeHtml(meta.fecha_corte)}</strong>`;
 
   const rows = computeFilteredRows();
@@ -607,7 +624,7 @@ async function handleExportCsv() {
   const sedeSuffix = state.sedeId !== null ? `_s${state.sedeId}` : "";
   const filename = `abastecimiento_sirumba_u${state.usuarioId}_h${state.horizonteDias}${sedeSuffix}.csv`;
 
-  // Si hay búsqueda de texto activa o estamos sin conexión, exportamos exactamente las filas visibles
+  // Si hay búsqueda local activa o estamos sin conexión, exportamos las filas visibles
   if (state.offlineMode || state.busqueda.trim() !== "") {
     triggerDownloadBlob(buildLocalCsvContent(state.visibleRows), filename);
     return;
@@ -631,7 +648,6 @@ async function handleExportCsv() {
     const text = await resp.text();
     triggerDownloadBlob(text, filename);
   } catch (_err) {
-    // Respaldo transparente desde datos locales en memoria
     triggerDownloadBlob(buildLocalCsvContent(state.visibleRows), filename);
   }
 }
@@ -655,8 +671,8 @@ async function loadRecommendations() {
       setConnectionStatus(false);
       showErrorPanel(
         `HTTP ${resp.status}`,
-        resp.status === 403 ? "Acceso denegado por autorización de sede/usuario" : "Actor no identificado",
-        errBody.detail || "El servidor rechazó la solicitud por falta de permisos."
+        resp.status === 403 ? "Acceso restringido por permisos de sede" : "Usuario no identificado",
+        errBody.detail || "El servidor rechazó la solicitud por falta de autorización."
       );
       return;
     }
@@ -666,7 +682,7 @@ async function loadRecommendations() {
       const msg =
         typeof errBody.detail === "string"
           ? errBody.detail
-          : "Verifique que el horizonte sea un entero entre 1 y 365 días.";
+          : "Indique un período entero entre 1 y 365 días.";
       setConnectionStatus(false);
       showErrorPanel("HTTP 422", "Parámetro inválido", msg);
       return;
@@ -686,7 +702,6 @@ async function loadRecommendations() {
     hideErrorPanel();
     setConnectionStatus(false);
     state.currentPayload = payload;
-    // Reiniciar filtro de sede si la sede seleccionada no pertenece al actor actual
     if (
       state.sedeId !== null &&
       !payload.sedes_consultadas.some((s) => s.id === state.sedeId)
@@ -711,8 +726,8 @@ async function loadRecommendations() {
       setConnectionStatus(true, null);
       showErrorPanel(
         "SIN CONEXIÓN",
-        "No se pudo conectar con el servidor y no hay respaldo local",
-        `No existe un corte guardado en localStorage para el usuario ${state.usuarioId} con horizonte de ${state.horizonteDias} días.`
+        "Servidor no disponible y sin copia local",
+        `No hay un respaldo guardado en este navegador para el usuario ${state.usuarioId} con período de ${state.horizonteDias} días.`
       );
     }
   }
@@ -764,7 +779,6 @@ async function bootstrap() {
   dom.btnCerrarModal = document.getElementById("btn-cerrar-modal");
   dom.btnCerrarModalFooter = document.getElementById("btn-cerrar-modal-footer");
 
-  // Restaurar último contexto consultado si existe
   const lastCtx = safeStorageGet(STORAGE_LAST_CTX_KEY);
   if (lastCtx && Number.isInteger(lastCtx.usuarioId)) {
     state.usuarioId = lastCtx.usuarioId;
@@ -773,7 +787,6 @@ async function bootstrap() {
     state.horizonteDias = lastCtx.horizonteDias;
   }
 
-  // Cargar /health y /api/usuarios con respaldo offline
   try {
     const [healthResp, usersResp] = await Promise.all([
       fetch("/health"),
@@ -801,7 +814,6 @@ async function bootstrap() {
 
   renderUsersSelect();
 
-  // Eventos de UI
   dom.selectUsuario.addEventListener("change", () => {
     state.usuarioId = Number(dom.selectUsuario.value);
     state.sedeId = null;
@@ -820,8 +832,8 @@ async function bootstrap() {
     if (!Number.isInteger(val) || val < 1 || val > 365) {
       showErrorPanel(
         "VALIDACIÓN",
-        "Horizonte fuera de rango",
-        "Ingrese un horizonte entero entre 1 y 365 días."
+        "Período fuera de rango",
+        "Indique un período entero entre 1 y 365 días."
       );
       return;
     }

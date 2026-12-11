@@ -45,6 +45,15 @@ PRIORIDAD_ORDEN: dict[PrioridadAbastecimiento, int] = {
     PrioridadAbastecimiento.SIN_COMPRA: 5,
 }
 
+_PRIORIDAD_TEXTO: dict[PrioridadAbastecimiento, str] = {
+    PrioridadAbastecimiento.REQUIERE_REVISION: "requiere revisión",
+    PrioridadAbastecimiento.CRITICA: "crítica",
+    PrioridadAbastecimiento.ALTA: "alta",
+    PrioridadAbastecimiento.MEDIA: "media",
+    PrioridadAbastecimiento.BAJA: "baja",
+    PrioridadAbastecimiento.SIN_COMPRA: "sin compra",
+}
+
 
 def _classify_catalog(
     productos: tuple[Producto, ...],
@@ -166,71 +175,74 @@ def _build_justification(
     # 1. Inventario
     if not inv_res.registro_encontrado:
         partes.append(
-            "Sin registro de inventario (no existe fila en existencias); no se asume cero y requiere revisión."
+            "Sin registro de inventario en esta bodega; no se asume saldo cero y requiere verificación física."
         )
     elif inv_res.es_inconsistente:
         partes.append(
-            f"Reserva mayor al stock físico: reservado ({inv_res.cantidad_reservada}) supera "
-            f"el saldo físico ({inv_res.cantidad_fisica}); disponibilidad no fiable y requiere revisión."
+            f"Reserva mayor al stock físico ({inv_res.cantidad_reservada} reservadas frente a "
+            f"{inv_res.cantidad_fisica} físicas); el saldo no es fiable y requiere revisión."
         )
     else:
         partes.append(
-            f"Disponibilidad real de {inv_res.disponibilidad_real} und. "
-            f"(físico {inv_res.cantidad_fisica} - reservado {inv_res.cantidad_reservada})."
+            f"Disponible real: {inv_res.disponibilidad_real} und. "
+            f"({inv_res.cantidad_fisica} físicas menos {inv_res.cantidad_reservada} reservadas)."
         )
 
     # 2. Demanda o regla de bodega de distribución
     if bodega.tipo_bodega == TipoBodega.DISTRIBUCION or not bodega.permite_ventas:
         if nivel is not None and nivel.existencia_minima is not None:
             partes.append(
-                f"Bodega central (sin venta en tienda): se evalúa por separado contra niveles "
-                f"(mínima {nivel.existencia_minima}, seguridad {stock_seguridad}, "
-                f"máxima {nivel.existencia_maxima if nivel.existencia_maxima is not None else 'N/D'}; "
-                f"objetivo de reposición {int(stock_objetivo) if stock_objetivo is not None else 'N/D'} und.)."
+                f"Bodega central (sin venta en tienda): evaluada por niveles configurados "
+                f"(mínimo {nivel.existencia_minima}, seguridad {stock_seguridad}, "
+                f"máximo {nivel.existencia_maxima if nivel.existencia_maxima is not None else 'N/D'}; "
+                f"objetivo {int(stock_objetivo) if stock_objetivo is not None else 'N/D'} und.)."
             )
         else:
             partes.append(
-                "Bodega central (sin venta en tienda) y sin nivel mínimo configurado; requiere revisión."
+                "Bodega central (sin venta en tienda) sin nivel mínimo configurado; requiere revisión."
             )
     else:
         if dem_res.demanda_estimada is None:
             partes.append(
-                "Sin historial de ventas (0 días observados hasta el corte); no se estima demanda."
+                "Sin historial de ventas observadas hasta la fecha de corte; no se estima demanda."
             )
         elif dem_res.metodo == "PROMEDIO_SIMPLE_CORTO":
             partes.append(
-                f"Demanda estimada de {dem_res.demanda_estimada:.2f} und. para {dem_res.horizonte_dias} días "
-                f"(pocas ventas registradas: promedio simple sobre {dem_res.dias_observados} días observados, "
-                f"{dem_res.demanda_diaria_promedio:.2f} und/día)."
+                f"Demanda estimada: {dem_res.demanda_estimada:.2f} und. en {dem_res.horizonte_dias} días "
+                f"(pocas ventas registradas: promedio de {dem_res.demanda_diaria_promedio:.2f} und/día "
+                f"en {dem_res.dias_observados} días observados)."
             )
         else:
             partes.append(
-                f"Demanda proyectada de {dem_res.demanda_estimada:.2f} und. para {dem_res.horizonte_dias} días "
-                f"(estacionalidad por día de la semana sobre {dem_res.dias_observados} días observados)."
+                f"Demanda proyectada: {dem_res.demanda_estimada:.2f} und. en {dem_res.horizonte_dias} días "
+                f"(estacionalidad por día de la semana con {dem_res.dias_observados} días observados)."
             )
 
     # 3. Tránsito confiable e incertidumbres
     if trn_res.transito_confiable > 0:
+        n_ord = len(trn_res.lineas_confiables)
+        etiqueta_ord = "orden enviada" if n_ord == 1 else "órdenes enviadas"
         partes.append(
-            f"Tránsito confiable dentro del horizonte: {trn_res.transito_confiable} und. "
-            f"({len(trn_res.lineas_confiables)} línea(s) ENVIADA)."
+            f"En tránsito confiable dentro del período: {trn_res.transito_confiable} und. "
+            f"({n_ord} {etiqueta_ord})."
         )
     else:
-        partes.append("Tránsito confiable: 0 und.")
+        partes.append("En tránsito confiable: 0 und.")
 
     if trn_res.incertidumbres:
         codigos_inc = ", ".join(
             f"{etiqueta_alerta(inc.codigo_alerta)} ({inc.saldo_pendiente} und., OC #{inc.orden_id})"
             for inc in trn_res.incertidumbres
         )
-        partes.append(f"Incertidumbres de tránsito excluidas del cálculo: {codigos_inc}.")
+        partes.append(f"Órdenes no sumadas al tránsito por incertidumbre: {codigos_inc}.")
 
     # 4. Necesidad, ajuste comercial e inversión
+    prioridad_txt = _PRIORIDAD_TEXTO.get(prioridad, prioridad.value)
     if cantidad_recomendada is None:
-        partes.append(f"No se emite cantidad automática (prioridad {prioridad.value}).")
+        partes.append(f"No se sugiere compra automática (prioridad: {prioridad_txt}).")
     elif cantidad_recomendada == 0:
         partes.append(
-            f"Cobertura suficiente (necesidad neta 0 und.); no se requiere compra (prioridad {prioridad.value})."
+            f"Cobertura suficiente para el período (faltante neto: 0 und.; prioridad: {prioridad_txt})."
         )
     else:
         if stock_seguridad is not None and (
@@ -239,18 +251,17 @@ def _build_justification(
             origen_seg = (
                 "configurado"
                 if (nivel is not None and nivel.existencia_seguridad is not None)
-                else "calculado por respaldo ceil(demanda_diaria × días_reposición)"
+                else "estimado por respaldo según plazo de reposición"
             )
-            partes.append(f"Stock de seguridad aplicado: {stock_seguridad} und. ({origen_seg}).")
+            partes.append(f"Stock de seguridad: {stock_seguridad} und. ({origen_seg}).")
 
         if condicion is not None:
             ajuste = (
-                f"Necesidad neta de {necesidad_neta} und. ajustada por compra mínima "
-                f"({condicion.cantidad_minima_compra}) y múltiplo ({condicion.multiplo_compra}) "
-                f"a {cantidad_recomendada} und."
+                f"Faltante neto de {necesidad_neta} und.; se sugiere comprar {cantidad_recomendada} und. "
+                f"(mínimo {condicion.cantidad_minima_compra}, lote de {condicion.multiplo_compra})."
             )
         else:
-            ajuste = f"Cantidad recomendada: {cantidad_recomendada} und. (sin restricción comercial activa)."
+            ajuste = f"Cantidad sugerida: {cantidad_recomendada} und."
         partes.append(ajuste)
 
         if inversion_cop is None:
