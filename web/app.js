@@ -465,7 +465,7 @@ function openDetailModal(rec) {
 
     <div class="detail-grid">
       <div class="detail-section">
-        <h3>1. Demanda estimada (${escapeHtml(d.horizonte_dias)} días)</h3>
+        <h3>1. Demanda estimada (${escapeHtml(d.horizonte_dias)} días a cubrir)</h3>
         <dl class="kv-list">
           <dt>Criterio de cálculo</dt><dd>${escapeHtml(metodoLabel)}</dd>
           <dt>Período cubierto</dt><dd>${escapeHtml(d.fecha_inicio_horizonte)} a ${escapeHtml(d.fecha_fin_horizonte)}</dd>
@@ -682,7 +682,7 @@ async function loadRecommendations() {
       const msg =
         typeof errBody.detail === "string"
           ? errBody.detail
-          : "Indique un período entero entre 1 y 365 días.";
+          : "Indique una cantidad entera de días a cubrir entre 1 y 365.";
       setConnectionStatus(false);
       showErrorPanel("HTTP 422", "Parámetro inválido", msg);
       return;
@@ -727,7 +727,7 @@ async function loadRecommendations() {
       showErrorPanel(
         "SIN CONEXIÓN",
         "Servidor no disponible y sin copia local",
-        `No hay un respaldo guardado en este navegador para el usuario ${state.usuarioId} con período de ${state.horizonteDias} días.`
+        `No hay un respaldo guardado en este navegador para el usuario ${state.usuarioId} con ${state.horizonteDias} días a cubrir.`
       );
     }
   }
@@ -832,8 +832,8 @@ async function bootstrap() {
     if (!Number.isInteger(val) || val < 1 || val > 365) {
       showErrorPanel(
         "VALIDACIÓN",
-        "Período fuera de rango",
-        "Indique un período entero entre 1 y 365 días."
+        "Días a cubrir fuera de rango",
+        "Indique una cantidad entera de días a cubrir entre 1 y 365."
       );
       return;
     }
