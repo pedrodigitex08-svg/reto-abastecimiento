@@ -262,6 +262,7 @@ def create_app(
         prioridad: PrioridadAbastecimiento | None = Query(default=None),
         solo_con_compra: bool = Query(default=False),
         solo_alertas: bool = Query(default=False),
+        formato_excel: bool = Query(default=False),
     ) -> Response:
         ds: DatasetSIRUMBA = application.state.dataset
 
@@ -283,7 +284,7 @@ def create_app(
             solo_con_compra=solo_con_compra,
             solo_alertas=solo_alertas,
         )
-        csv_bytes = serialize_csv_utf8_bom(filtradas)
+        csv_bytes = serialize_csv_utf8_bom(filtradas, formato_excel=formato_excel)
         sede_sufijo = f"_s{sede_id}" if sede_id is not None else ""
         filename = f"abastecimiento_sirumba_u{actor_id}_h{horizonte_dias}{sede_sufijo}.csv"
 

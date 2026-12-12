@@ -186,6 +186,40 @@ def test_descarga_csv_devuelve_200_text_csv_utf8_bom(api_client: TestClient) -> 
     assert {row["sede_id"] for row in filas} == {"2"}
 
 
+def test_descarga_csv_formato_excel_usa_punto_y_coma_y_preserva_campos_con_punto_y_coma(
+    api_client: TestClient,
+) -> None:
+    """formato_excel=true genera UTF-8 BOM + delimitador ';' sin romper filas con ';' internos."""
+    resp = api_client.get(
+        "/api/recomendaciones/csv?horizonte_dias=14&formato_excel=true",
+        headers={"X-Actor-Id": "9001"},
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "text/csv; charset=utf-8"
+    assert resp.content.startswith(b"\xef\xbb\xbf")
+
+    texto = resp.content.decode("utf-8-sig")
+    primera_linea = texto.splitlines()[0]
+    assert ";" in primera_linea
+    assert "," not in primera_linea
+
+    reader = csv.DictReader(io.StringIO(texto), delimiter=";")
+    filas = list(reader)
+    assert len(filas) == 140
+    # Ninguna fila debe generar columnas sobrantes ni faltantes al parsear con ';'
+    for row in filas:
+        assert None not in row
+        assert all(val is not None for val in row.values())
+
+    # Verificar explícitamente filas reales que contienen ';' en alertas y en justificación
+    filas_con_punto_y_coma_alertas = [row for row in filas if ";" in row["alertas"]]
+    filas_con_punto_y_coma_justif = [row for row in filas if ";" in row["justificacion"]]
+    assert len(filas_con_punto_y_coma_alertas) > 0
+    assert len(filas_con_punto_y_coma_justif) > 0
+    # Confirmar preservación de tildes UTF-8 (ej. Líbano)
+    assert any(row["sede_nombre"] == "Líbano" for row in filas)
+
+
 # ---------------------------------------------------------------------------
 # 4. Vista web 100 % offline (sin enlaces externos)
 # ---------------------------------------------------------------------------

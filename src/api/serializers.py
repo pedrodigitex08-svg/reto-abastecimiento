@@ -206,10 +206,23 @@ def build_kpi_summary(
 
 def serialize_csv_utf8_bom(
     recomendaciones: Sequence[RecomendacionAbastecimiento],
+    *,
+    formato_excel: bool = False,
 ) -> bytes:
-    """Genera un archivo CSV UTF-8 con BOM listo para descarga directa."""
+    """Genera un archivo CSV UTF-8 con BOM listo para descarga directa.
+
+    Por defecto utiliza coma (``,``). Si ``formato_excel=True``, usa punto y coma
+    (``;``) con entrecomillado estándar para compatibilidad con Microsoft Excel
+    en español/Colombia.
+    """
+    delimiter = ";" if formato_excel else ","
     buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS, lineterminator="\n")
+    writer = csv.DictWriter(
+        buffer,
+        fieldnames=CSV_COLUMNS,
+        delimiter=delimiter,
+        lineterminator="\n",
+    )
     writer.writeheader()
 
     for rec in recomendaciones:

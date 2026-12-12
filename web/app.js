@@ -569,13 +569,13 @@ function buildLocalCsvContent(rows) {
 
   const csvCell = (val) => {
     const str = val === null || val === undefined ? "" : String(val);
-    if (/[",\n\r]/.test(str)) {
+    if (/[;"\n\r]/.test(str)) {
       return `"${str.replaceAll('"', '""')}"`;
     }
     return str;
   };
 
-  const lines = [headers.join(",")];
+  const lines = [headers.join(";")];
   for (const r of rows) {
     const alertasTxt = (r.alertas || []).map((a) => a.codigo).join("; ");
     lines.push(
@@ -600,14 +600,17 @@ function buildLocalCsvContent(rows) {
         r.justificacion,
       ]
         .map(csvCell)
-        .join(",")
+        .join(";")
     );
   }
   return "\ufeff" + lines.join("\n");
 }
 
 function triggerDownloadBlob(content, filename) {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+  const blob =
+    content instanceof Blob
+      ? content
+      : new Blob([content], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -633,6 +636,7 @@ async function handleExportCsv() {
   try {
     const params = new URLSearchParams({
       horizonte_dias: String(state.horizonteDias),
+      formato_excel: "true",
     });
     if (state.sedeId !== null) params.set("sede_id", String(state.sedeId));
     if (state.prioridad) params.set("prioridad", state.prioridad);
@@ -645,8 +649,9 @@ async function handleExportCsv() {
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
     }
-    const text = await resp.text();
-    triggerDownloadBlob(text, filename);
+    const rawBuffer = await resp.arrayBuffer();
+    const excelBlob = new Blob([rawBuffer], { type: "text/csv;charset=utf-8" });
+    triggerDownloadBlob(excelBlob, filename);
   } catch (_err) {
     triggerDownloadBlob(buildLocalCsvContent(state.visibleRows), filename);
   }
